@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Prüft das SQL der Swift-Quellen gegen echtes SQLite (ohne Swift, ohne Abhängigkeiten).
+
+  python3 Tools/verify_sql.py
+
+1. Zieht die Migrationen aus Sources/HBStore/Migrations.swift und wendet sie Schritt für Schritt an
+   (wie der Swift-Migrator: Transaktion pro Schritt, Fremdschlüssel kurz aus).
+2. Prüft, dass jedes SQL-Statement der Repositories zum Schema passt.
+3. Prüft die Schutzregeln der Datenbank mit „bösen“ Schreibzugriffen.
+"""
+import re, sqlite3, sys, tempfile, pathlib
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+STORE = ROOT / "Sources" / "HBStore"
+
+def migrations():
+    text = (STORE / "Migrations.swift").read_text()
+    found = dict(re.findall(r'static let (v\d+) = """\n(.*?)"""', text, re.S))
+    return {int(k[1:]): v for k, v in found.items()}
+
+def statements(script):
+    buf = ""
+    for line in script.splitlines(keepends=True):
+        buf += line
+        if sqlite3.complete_statement(buf):
+            if buf.strip():
+                yield buf
+            buf = ""
+    if buf.strip():
+        raise SystemExit("Unvollständiges Statement:\n" + buf)
+
+def apply(conn, version, sql):
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute("BEGIN")
+    try:
+        for stmt in statements(sql):
+            conn.execute(stmt)
+        conn.execute("INSERT INTO schema_migrations(version, applied_at) VALUES(?, datetime('now'))", (version,))
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
+
+def open_db(path=":memory:"):
+    conn = sqlite3.connect(path, isolation_level=None)
+    conn.execute("CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
+    return conn
+
+def migrate(conn, only=None):
+    done = {r[0] for r in conn.execute("SELECT version FROM schema_migrations")}
+    for v, sql in sorted(migrations().items()):
+        if v not in done and (only is None or v in only):
+            apply(conn, v, sql)
+    bad = conn.execute("PRAGMA foreign_key_check").fetchall()
+    assert not bad, bad
+
+failures = []
+def check(label, ok):
+    print(("  ok    " if ok else "  FAIL  ") + label)
+    if not ok:
+        failures.append(label)
+
+def rejected(conn, sql, args=()):
+    try:
+        conn.execute(sql, args)
+        conn.execute("ROLLBACK") if conn.in_transaction else None
+        return False
+    except sqlite3.Error:
+        return True
+
+# ---------------------------------------------------------------- 1. frische Datenbank
+print("Frische Datenbank")
+conn = open_db()
+migrate(conn)
+check("alle 4 Migrationen angewendet", [r[0] for r in conn.execute("SELECT version FROM schema_migrations ORDER BY 1")] == [1, 2, 3, 4])
+check("13 Standardkategorien", conn.execute("SELECT COUNT(*) FROM categories").fetchone()[0] == 13)
+check("22 Standardregeln", conn.execute("SELECT COUNT(*) FROM category_rules").fetchone()[0] == 22)
+migrate(conn)
+check("erneutes Migrieren ändert nichts", conn.execute("SELECT COUNT(*) FROM categories").fetchone()[0] == 13)
+
+# ---------------------------------------------------------------- 2. Schutzregeln (Fremdschlüssel-Pragma AUS = wie ein fremdes Tool)
+print("Schutzregeln (foreign_keys = OFF, wie ein fremdes Programm)")
+conn.execute("PRAGMA foreign_keys = OFF")
+inc = conn.execute("SELECT id FROM categories WHERE type='income' LIMIT 1").fetchone()[0]
+exp = conn.execute("SELECT id FROM categories WHERE type='expense' LIMIT 1").fetchone()[0]
+INS = "INSERT INTO transactions(date,amount_cents,type,category_id,created_at,updated_at) VALUES(?,?,?,?,'x','x')"
+check("gültige Buchung wird angenommen", not rejected(conn, INS, ("2026-12-11", 500, "expense", exp)))
+check("Betrag 0 abgelehnt", rejected(conn, INS, ("2026-12-11", 0, "expense", exp)))
+check("negativer Betrag abgelehnt", rejected(conn, INS, ("2026-12-11", -5, "expense", exp)))
+check("Datum 'gestern' abgelehnt", rejected(conn, INS, ("gestern", 5, "expense", exp)))
+check("Datum 30.02. abgelehnt", rejected(conn, INS, ("2026-02-30", 5, "expense", exp)))
+check("Monat 13 abgelehnt", rejected(conn, INS, ("2026-13-01", 5, "expense", exp)))
+check("Ausgabe auf Einnahmen-Kategorie abgelehnt", rejected(conn, INS, ("2026-12-11", 5, "expense", inc)))
+check("nicht existierende Kategorie abgelehnt", rejected(conn, INS, ("2026-12-11", 5, "expense", 99999)))
+check("unbekannte Art abgelehnt", rejected(conn, INS, ("2026-12-11", 5, "transfer", exp)))
+check("Kategorie mit Buchungen nicht löschbar", rejected(conn, "DELETE FROM categories WHERE id=?", (exp,)))
+check("Art einer benutzten Kategorie nicht änderbar", rejected(conn, "UPDATE categories SET type='income' WHERE id=?", (exp,)))
+check("Buchung nachträglich auf falsche Art ändern abgelehnt", rejected(conn, "UPDATE transactions SET type='income'"))
+conn.execute("INSERT INTO budgets VALUES(?,?,?,?)", (exp, 2026, 1, 1000))
+check("Budget Monat 13 abgelehnt", rejected(conn, "INSERT INTO budgets VALUES(?,?,?,?)", (exp, 2026, 13, 1)))
+check("negatives Budget abgelehnt", rejected(conn, "INSERT INTO budgets VALUES(?,?,?,?)", (exp, 2026, 2, -1)))
+check("Kategorie mit Budget nicht löschbar", rejected(conn, "DELETE FROM categories WHERE id=?", (exp,)))
+conn.execute("PRAGMA foreign_keys = ON")
+
+# ---------------------------------------------------------------- 3. Papierkorb & View
+print("Papierkorb und v_effective")
+conn.execute("UPDATE transactions SET deleted_at='2026-12-11T10:00:00Z' WHERE amount_cents=500")
+check("gelöschte Buchung fehlt in v_effective", conn.execute("SELECT COUNT(*) FROM v_effective").fetchone()[0] == 0)
+conn.execute("UPDATE transactions SET deleted_at=NULL")
+check("wiederhergestellte Buchung ist wieder da", conn.execute("SELECT COUNT(*) FROM v_effective").fetchone()[0] == 1)
+
+# ---------------------------------------------------------------- 4. Update einer Datenbank der Python-Version 0.2/0.3
+print("Update einer 0.3-Datenbank (Python-Schema) ohne Datenverlust")
+sys.path.insert(0, str(ROOT.parent / "haushaltsbuch" / "src"))
+old = open_db()
+for v in (1, 2):
+    apply(old, v, migrations()[v])   # v1/v2 sind identisch mit dem Python-Schema
+old.execute("INSERT INTO transactions(date,amount_cents,type,category_id,description,created_at,updated_at) VALUES('2026-11-03',4250,'expense',6,'REWE','x','x'),('2026-11-01',300000,'income',1,'Lohn','x','x')")
+before = old.execute("SELECT id,date,amount_cents,type,category_id,description FROM transactions ORDER BY id").fetchall()
+migrate(old)
+after = old.execute("SELECT id,date,amount_cents,type,category_id,description FROM transactions ORDER BY id").fetchall()
+check("Buchungen unverändert (IDs, Beträge, Texte)", before == after)
+
+print("Update scheitert sauber bei kaputten Altdaten")
+bad = open_db()
+for v in (1, 2):
+    apply(bad, v, migrations()[v])
+bad.execute("INSERT INTO transactions(date,amount_cents,type,category_id,description,created_at,updated_at) VALUES('gestern',100,'expense',6,'x','x','x')")
+try:
+    migrate(bad)
+    check("kaputtes Datum stoppt das Update", False)
+except sqlite3.Error:
+    check("kaputtes Datum stoppt das Update", True)
+    check("…und die alte Tabelle ist unverändert (Rollback)",
+          bad.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] == 1
+          and [r[0] for r in bad.execute("SELECT version FROM schema_migrations ORDER BY 1")] == [1, 2])
+
+# ---------------------------------------------------------------- 5. Repository-SQL gegen das Schema prüfen
+print("Repository-SQL passt zum Schema")
+count = expected = 0
+for path in sorted(STORE.glob("SQLite*Repository.swift")):
+    src = path.read_text()
+    expected += len(re.findall(r"\bdb\.(?:run|query)\(", src))
+    sqls = re.findall(r'"""\n(\s*(?:SELECT|INSERT|UPDATE|DELETE)\b.*?)"""', src, re.S)
+    sqls += re.findall(r'"((?:SELECT|INSERT|UPDATE|DELETE)\b[^"\n]*)"', src)
+    for sql in sqls:
+        n = sql.count("?")
+        try:
+            conn.execute("EXPLAIN " + sql, [None] * n)
+            count += 1
+        except sqlite3.Error as e:
+            check(f"{path.name}: {' '.join(sql.split())[:60]}… -> {e}", False)
+check(f"alle {expected} Statements der Repositories vorbereitet (gefunden: {count})", count == expected)
+
+# ---------------------------------------------------------------- 6. Index wird für Berichte genutzt
+print("Abfragepläne")
+plan = " ".join(r[3] for r in conn.execute(
+    "EXPLAIN QUERY PLAN SELECT category_id, type, CAST(substr(date,6,2) AS INTEGER) AS m, SUM(effective_cents) "
+    "FROM v_effective WHERE date >= '2026-01-01' AND date < '2027-01-01' GROUP BY category_id, m"))
+check("Jahresbericht nutzt den Berichts-Index", "idx_transactions_report" in plan)
+
+print()
+if failures:
+    print(f"{len(failures)} Prüfung(en) fehlgeschlagen")
+    sys.exit(1)
+print("Alle Prüfungen bestanden")

@@ -1,0 +1,161 @@
+import Foundation
+
+/// Fachregeln für Kategorien, Buchungen, Summen und die Jahresauswertung.
+/// Die Oberfläche spricht nur mit diesem Service – nie direkt mit der Datenbank.
+public final class LedgerService {
+    private let repository: LedgerRepository
+    private let ruleRepository: RuleRepository
+    private let strategy: CategorizationStrategy
+
+    public init(repository: LedgerRepository, rules: RuleRepository,
+                strategy: CategorizationStrategy = KeywordStrategy()) {
+        self.repository = repository
+        self.ruleRepository = rules
+        self.strategy = strategy
+    }
+
+    // MARK: Kategorien
+
+    public func categories(kind: Kind? = nil, includeInactive: Bool = false) throws -> [BookingCategory] {
+        try repository.categories(kind: kind, includeInactive: includeInactive)
+    }
+
+    /// Liefert die aktive Kategorie mit diesem Namen; legt sie an oder aktiviert sie wieder.
+    /// (Auch der Einstiegspunkt für spätere Importer.)
+    public func ensureCategory(name: String, kind: Kind) throws -> BookingCategory {
+        let clean = try Self.cleanName(name)
+        let all = try repository.categories(kind: kind, includeInactive: true)
+        if let existing = all.first(where: { $0.name.caseInsensitiveCompare(clean) == .orderedSame }) {
+            if !existing.isActive { try repository.setCategoryActive(id: existing.id, isActive: true) }
+            return BookingCategory(id: existing.id, name: existing.name, kind: kind, isActive: true)
+        }
+        return try repository.insertCategory(name: clean, kind: kind)
+    }
+
+    public func addCategory(name: String, kind: Kind) throws -> BookingCategory {
+        let clean = try Self.cleanName(name)
+        let all = try repository.categories(kind: kind, includeInactive: false)
+        if all.contains(where: { $0.name.caseInsensitiveCompare(clean) == .orderedSame }) {
+            throw LedgerError.invalid("Die Kategorie „\(clean)“ gibt es bereits.")
+        }
+        return try ensureCategory(name: clean, kind: kind)
+    }
+
+    public func renameCategory(id: Int64, name: String) throws {
+        let clean = try Self.cleanName(name)
+        let all = try repository.categories(kind: nil, includeInactive: true)
+        guard let category = all.first(where: { $0.id == id }) else { throw LedgerError.invalid("Kategorie nicht gefunden.") }
+        if all.contains(where: { $0.id != id && $0.kind == category.kind && $0.name.caseInsensitiveCompare(clean) == .orderedSame }) {
+            throw LedgerError.invalid("Die Kategorie „\(clean)“ gibt es bereits.")
+        }
+        try repository.renameCategory(id: id, name: clean)
+    }
+
+    /// Kategorien werden nie gelöscht, nur deaktiviert – die Historie bleibt erhalten.
+    public func setCategoryActive(id: Int64, isActive: Bool) throws {
+        try repository.setCategoryActive(id: id, isActive: isActive)
+    }
+
+    private static func cleanName(_ name: String) throws -> String {
+        let clean = name.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        guard !clean.isEmpty else { throw LedgerError.invalid("Bitte einen Namen angeben.") }
+        return clean
+    }
+
+    // MARK: Buchungen
+
+    public func bookings(year: Int? = nil, month: Int? = nil, kind: Kind? = nil) throws -> [Booking] {
+        try repository.bookings(in: try Self.range(year: year, month: month), kind: kind)
+    }
+
+    public func trashedBookings() throws -> [Booking] { try repository.trashedBookings() }
+
+    /// Legt eine Buchung an (`draft.id == nil`) oder ändert sie. Gibt die ID zurück.
+    @discardableResult
+    public func save(_ draft: BookingDraft) throws -> Int64 {
+        guard draft.amountCents > 0 else { throw LedgerError.invalid("Der Betrag muss größer als 0 sein.") }
+        let all = try repository.categories(kind: nil, includeInactive: true)
+        guard let category = all.first(where: { $0.id == draft.categoryID }), category.kind == draft.kind else {
+            throw LedgerError.invalid("Die Kategorie passt nicht zur Buchungsart.")
+        }
+        if !category.isActive {
+            // Eine bestehende Buchung darf ihre (inzwischen deaktivierte) Kategorie behalten.
+            var keepsCategory = false
+            if let id = draft.id, let existing = try repository.booking(id: id) {
+                keepsCategory = existing.categoryID == draft.categoryID
+            }
+            guard keepsCategory else { throw LedgerError.invalid("Die Kategorie ist deaktiviert.") }
+        }
+        var clean = draft
+        clean.description = draft.description.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let id = clean.id {
+            try repository.updateBooking(clean)
+            return id
+        }
+        return try repository.insertBooking(clean)
+    }
+
+    /// Löschen = in den Papierkorb legen. Wiederherstellbar.
+    public func moveToTrash(id: Int64) throws { try repository.moveToTrash(id: id) }
+    public func restoreFromTrash(id: Int64) throws { try repository.restoreFromTrash(id: id) }
+
+    // MARK: Statistik
+
+    /// Jahre mit Buchungen, neueste zuerst; das aktuelle Jahr ist immer dabei.
+    public func years() throws -> [Int] {
+        Array(Set(try repository.years()).union([CalendarDate.today.year])).sorted(by: >)
+    }
+
+    public func totals(year: Int? = nil, month: Int? = nil) throws -> Totals {
+        try repository.totals(in: try Self.range(year: year, month: month))
+    }
+
+    public func yearlyReport(year: Int) throws -> YearlyReport {
+        let sums = try repository.monthlySums(year: year)
+        var categoriesByID: [Int64: BookingCategory] = [:]
+        for category in try repository.categories(kind: nil, includeInactive: true) { categoriesByID[category.id] = category }
+        var monthsByCategory: [Int64: [Int]] = [:]
+        for sum in sums where (1...12).contains(sum.month) {
+            var months = monthsByCategory[sum.categoryID] ?? Array(repeating: 0, count: 12)
+            months[sum.month - 1] = sum.cents
+            monthsByCategory[sum.categoryID] = months
+        }
+        var rows: [ReportRow] = []
+        for (id, months) in monthsByCategory {
+            if let category = categoriesByID[id] {
+                rows.append(ReportRow(categoryID: id, name: category.name, kind: category.kind, months: months))
+            }
+        }
+        rows.sort { a, b in
+            if a.kind != b.kind { return a.kind == .income }   // Einnahmen zuerst
+            return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+        }
+        return YearlyReport(year: year, rows: rows)
+    }
+
+    private static func range(year: Int?, month: Int?) throws -> DateRange? {
+        guard let year else {
+            if month != nil { throw LedgerError.invalid("Ein Monat braucht auch ein Jahr.") }
+            return nil
+        }
+        guard let month else { return .year(year) }
+        guard (1...12).contains(month) else { throw LedgerError.invalid("Ungültiger Monat.") }
+        return .month(year, month)
+    }
+
+    // MARK: Automatische Kategorisierung
+
+    public func rules(kind: Kind? = nil) throws -> [KeywordRule] { try ruleRepository.rules(kind: kind) }
+
+    public func addRule(keyword: String, categoryID: Int64) throws {
+        let clean = keyword.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ").lowercased()
+        guard !clean.isEmpty else { throw LedgerError.invalid("Bitte ein Stichwort angeben.") }
+        try ruleRepository.addRule(keyword: clean, categoryID: categoryID)
+    }
+
+    public func deleteRule(id: Int64) throws { try ruleRepository.deleteRule(id: id) }
+
+    public func suggestCategory(description: String, kind: Kind) throws -> Int64? {
+        strategy.suggest(description: description, kind: kind, rules: try ruleRepository.rules(kind: kind))
+    }
+}

@@ -1,0 +1,155 @@
+import SwiftUI
+import HBCore
+
+private enum PromptRequest: Identifiable {
+    case newCategory
+    case rename(BookingCategory)
+    case newRule(BookingCategory)
+
+    var id: String {
+        switch self {
+        case .newCategory: return "new"
+        case .rename(let category): return "rename-\(category.id)"
+        case .newRule(let category): return "rule-\(category.id)"
+        }
+    }
+}
+
+/// Kategorien verwalten (deaktivieren statt löschen) und Stichwort-Regeln für die automatische Zuordnung pflegen.
+struct CategoriesView: View {
+    @Environment(AppModel.self) private var model
+    @State private var kind: Kind = .expense
+    @State private var categories: [BookingCategory] = []
+    @State private var rules: [KeywordRule] = []
+    @State private var categorySelection: BookingCategory.ID?
+    @State private var ruleSelection: KeywordRule.ID?
+    @State private var prompt: PromptRequest?
+    @State private var confirmDeactivate: BookingCategory?
+    @State private var message: String?
+
+    private var selectedCategory: BookingCategory? { categories.first { $0.id == categorySelection } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Picker("Anzeigen", selection: $kind) {
+                ForEach(Kind.allCases) { Text($0.pluralLabel).tag($0) }
+            }
+            .pickerStyle(.segmented).frame(width: 260)
+
+            HSplitView {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Kategorien").font(.headline)
+                    HStack {
+                        Button("Hinzufügen") { prompt = .newCategory }
+                        Button("Umbenennen") { if let c = selectedCategory { prompt = .rename(c) } }
+                            .disabled(selectedCategory == nil)
+                        Button(selectedCategory?.isActive == false ? "Aktivieren" : "Deaktivieren", action: toggleActive)
+                            .disabled(selectedCategory == nil)
+                    }
+                    List(categories, selection: $categorySelection) { category in
+                        HStack {
+                            Text(category.name)
+                            Spacer()
+                            if !category.isActive { Text("deaktiviert").foregroundStyle(.secondary) }
+                        }
+                    }
+                }
+                .padding(.trailing, 8).frame(minWidth: 300)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Automatische Zuordnung").font(.headline)
+                    Text("Enthält die Beschreibung einer Buchung ein Stichwort, wird die Kategorie vorgeschlagen.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    HStack {
+                        Button("Stichwort für gewählte Kategorie …") { if let c = selectedCategory { prompt = .newRule(c) } }
+                            .disabled(selectedCategory == nil)
+                        Button("Regel löschen", action: deleteRule).disabled(ruleSelection == nil)
+                    }
+                    List(rules, selection: $ruleSelection) { rule in
+                        HStack {
+                            Text(rule.keyword)
+                            Spacer()
+                            Text("→ \(rule.categoryName)").foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(.leading, 8).frame(minWidth: 300)
+            }
+        }
+        .padding()
+        .navigationTitle("Kategorien")
+        .task(id: model.revision) { load() }
+        .onChange(of: kind) { _, _ in
+            categorySelection = nil
+            ruleSelection = nil
+            load()
+        }
+        .sheet(item: $prompt) { request in promptSheet(for: request) }
+        .confirmationDialog("Kategorie deaktivieren?", isPresented: Binding(
+            get: { confirmDeactivate != nil }, set: { if !$0 { confirmDeactivate = nil } }
+        ), presenting: confirmDeactivate) { category in
+            Button("Deaktivieren") { setActive(category, false) }
+            Button("Abbrechen", role: .cancel) {}
+        } message: { category in
+            Text("„\(category.name)“ kann dann nicht mehr für neue Buchungen gewählt werden. Bestehende Buchungen bleiben unverändert.")
+        }
+        .errorAlert($message)
+    }
+
+    @ViewBuilder
+    private func promptSheet(for request: PromptRequest) -> some View {
+        switch request {
+        case .newCategory:
+            PromptSheet(title: "Kategorie hinzufügen", label: "Name:", submitTitle: "Hinzufügen") { name in
+                _ = try model.ledger.addCategory(name: name, kind: kind)
+                model.didChange()
+            }
+        case .rename(let category):
+            PromptSheet(title: "Kategorie umbenennen", label: "Neuer Name:", initial: category.name, submitTitle: "Umbenennen") { name in
+                try model.ledger.renameCategory(id: category.id, name: name)
+                model.didChange()
+            }
+        case .newRule(let category):
+            PromptSheet(title: "Stichwort hinzufügen",
+                        label: "Buchungen mit diesem Stichwort in der Beschreibung werden „\(category.name)“ zugeordnet:",
+                        submitTitle: "Hinzufügen") { keyword in
+                try model.ledger.addRule(keyword: keyword, categoryID: category.id)
+                model.didChange()
+            }
+        }
+    }
+
+    private func load() {
+        do {
+            categories = try model.ledger.categories(kind: kind, includeInactive: true)
+            rules = try model.ledger.rules(kind: kind)
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func toggleActive() {
+        guard let category = selectedCategory else { return }
+        if category.isActive { confirmDeactivate = category } else { setActive(category, true) }
+    }
+
+    private func setActive(_ category: BookingCategory, _ active: Bool) {
+        do {
+            try model.ledger.setCategoryActive(id: category.id, isActive: active)
+            model.didChange()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func deleteRule() {
+        guard let id = ruleSelection else { return }
+        do {
+            try model.ledger.deleteRule(id: id)
+            ruleSelection = nil
+            model.didChange()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+}

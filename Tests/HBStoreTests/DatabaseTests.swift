@@ -1,0 +1,77 @@
+import XCTest
+import HBCore
+@testable import HBStore
+
+/// Schema, Migrationen, Schutzregeln und Backups.
+final class DatabaseTests: StoreTestCase {
+    func testMigratingTwiceChangesNothing() throws {
+        let before = try ledger.categories(includeInactive: true).count
+        manager = nil; ledger = nil; budgets = nil
+        try openManager()
+        XCTAssertEqual(try ledger.categories(includeInactive: true).count, before)
+        XCTAssertTrue(try manager.integrityCheck())
+    }
+
+    /// Schema und Daten, wie die Python-Version 0.2/0.3 sie angelegt hat.
+    func testOldDatabaseIsUpgradedWithoutDataLoss() throws {
+        manager = nil; ledger = nil; budgets = nil
+        let legacy = directory.appendingPathComponent("legacy.sqlite")
+        do {
+            let db = try SQLiteDatabase(path: legacy.path)
+            try db.exec("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
+            try db.exec(Migrations.v1)
+            try db.exec(Migrations.v2)
+            try db.exec("INSERT INTO schema_migrations VALUES(1, 'x'), (2, 'x')")
+            try db.exec("""
+                INSERT INTO transactions(date, amount_cents, type, category_id, description, created_at, updated_at)
+                VALUES('2026-11-03', 4250, 'expense', 6, 'REWE Einkauf', 'x', 'x'),
+                      ('2026-11-01', 300000, 'income', 1, '', 'x', 'x')
+                """)
+        }
+        let upgraded = try DatabaseManager(databaseURL: legacy)
+        let service = LedgerService(repository: upgraded.ledger, rules: upgraded.rules)
+        XCTAssertEqual(try service.bookings(year: 2026, month: 11).count, 2)
+        XCTAssertEqual(try service.totals(year: 2026, month: 11).balance, 300_000 - 4250)
+        let backups = try FileManager.default.contentsOfDirectory(atPath: upgraded.backupDirectory.path)
+        XCTAssertTrue(backups.contains { $0.hasPrefix("vor-update-") }, "Vor dem Update muss ein Backup entstehen")
+    }
+
+    func testDatabaseRejectsBadWritesEvenWithoutForeignKeyPragma() throws {
+        let income = try category("Gehalt", .income), expense = try category("Lebensmittel", .expense)
+        let raw = try SQLiteDatabase(path: databaseURL.path)
+        try raw.exec("PRAGMA foreign_keys = OFF")   // wie ein fremdes Programm
+        let insert = "INSERT INTO transactions(date, amount_cents, type, category_id, created_at, updated_at) VALUES(?, ?, ?, ?, 'x', 'x')"
+        XCTAssertThrowsError(try raw.run(insert, ["gestern", 5, "expense", expense.id]))
+        XCTAssertThrowsError(try raw.run(insert, ["2026-02-30", 5, "expense", expense.id]))
+        XCTAssertThrowsError(try raw.run(insert, ["2026-12-11", 0, "expense", expense.id]))
+        XCTAssertThrowsError(try raw.run(insert, ["2026-12-11", 5, "expense", income.id]))   // falsche Art
+        XCTAssertThrowsError(try raw.run(insert, ["2026-12-11", 5, "expense", 99999]))
+        XCTAssertNoThrow(try raw.run(insert, ["2026-12-11", 5, "expense", expense.id]))
+        XCTAssertThrowsError(try raw.run("DELETE FROM categories WHERE id = ?", [expense.id]))   // hat Buchungen
+    }
+
+    func testBackupRoundTrip() throws {
+        let food = try category("Lebensmittel", .expense)
+        try add("2026-05-01", 100, .expense, food)
+        let copy = directory.appendingPathComponent("sicherung.sqlite")
+        try manager.backup(to: copy)
+        try add("2026-05-02", 200, .expense, food)
+
+        let restored = try DatabaseManager(databaseURL: copy)
+        let service = LedgerService(repository: restored.ledger, rules: restored.rules)
+        XCTAssertEqual(try service.bookings().map(\.amountCents), [100])
+        XCTAssertTrue(try restored.integrityCheck())
+        try manager.backup(to: copy)   // vorhandene Zieldatei wird ersetzt
+    }
+
+    func testAutoBackupHappensOncePerDayAndKeepsOnlyRecentOnes() throws {
+        XCTAssertNotNil(try manager.autoBackupIfNeeded(keep: 3))
+        XCTAssertNil(try manager.autoBackupIfNeeded(keep: 3))
+        for day in ["2020-01-01", "2020-01-02", "2020-01-03", "2020-01-04"] {
+            FileManager.default.createFile(atPath: manager.backupDirectory.appendingPathComponent("auto-\(day).sqlite").path, contents: Data())
+        }
+        try manager.autoBackupIfNeeded(keep: 3)
+        let autos = try FileManager.default.contentsOfDirectory(atPath: manager.backupDirectory.path).filter { $0.hasPrefix("auto-") }
+        XCTAssertEqual(autos.count, 3)
+    }
+}

@@ -1,0 +1,54 @@
+# Digitales Haushaltsbuch (SwiftUI)
+
+Lokales Haushaltsbuch für den Mac. Einnahmen und Ausgaben erfassen, nach Monat/Jahr auswerten,
+Budgets mit Übertrag je Monat. Alles liegt in einer SQLite-Datei auf Ihrem Mac, ohne Cloud und ohne Fremdbibliotheken.
+
+## Starten (macOS 14 oder neuer, Xcode oder Command Line Tools)
+
+```bash
+cd Haushaltsbuch
+swift test              # Tests (Core + Store)
+swift run Haushaltsbuch # App starten
+scripts/make-app.sh     # optional: erzeugt dist/Digitales Haushaltsbuch.app zum Doppelklicken
+```
+
+Alternativ in Xcode: `File ▸ Open…` und die Datei `Package.swift` wählen, Scheme „Haushaltsbuch“ starten.
+Python-Entwickler: `python3 Tools/verify_sql.py` prüft das Datenbank-SQL gegen echtes SQLite (ohne Swift).
+
+## Aufbau in einem Bild
+
+```
+ App (SwiftUI-Ansichten)  ──►  HBStore (SQLite)  ──►  HBCore (Modelle, Regeln, Schnittstellen)
+ Sources/App                   Sources/HBStore         Sources/HBCore
+```
+
+Abhängigkeiten zeigen nur nach unten. HBCore kennt weder SQLite noch SwiftUI.
+
+| Teil | Aufgabe | Dokumentation |
+|---|---|---|
+| HBCore | Geld, Datum, Fachregeln, Budgetrechnung, Schnittstellen | [Docs/HBCore.md](Docs/HBCore.md) |
+| HBStore | SQLite, Migrationen, Backups | [Docs/HBStore.md](Docs/HBStore.md) |
+| App | Fenster, Ansichten, Verdrahtung | [Docs/App.md](Docs/App.md) |
+| Datenbank | Tabellen, Schutzregeln, **für andere Tools** | [Docs/DATABASE.md](Docs/DATABASE.md) |
+
+## So bleibt es einfach (Regeln)
+
+1. **Eine Regel hat genau einen Ort.** Fachregeln (Pflichtfelder, Übertrag, Kategorisierung) stehen in HBCore-Services, SQL steht in HBStore, Darstellung in der App. Kein SQL in Ansichten, keine Rechenlogik in Ansichten.
+2. **Geld ist `Int` in Cent**, Tage sind `CalendarDate`, nie `Date`/`Double`.
+3. **Statistiken lesen nur die View `v_effective`**, nie die Tabelle `transactions` direkt. So gilt eine spätere Änderung (z. B. Erstattungen) überall automatisch.
+4. **Datenbankänderung = neue Migration** am Ende von `Migrations.all`. Alte Migrationen nie ändern.
+5. **Neue Ansicht = neuer Ordner in `App/Features/`** plus ein `case` in `AppSection`.
+6. **Jede neue Fachregel bekommt einen Test**, zuerst in HBCore, wenn sie ohne Datenbank prüfbar ist.
+7. **Löschen heißt Papierkorb, Kategorien werden nur deaktiviert.** Echtes Löschen gibt es nicht.
+8. **Keine Abhängigkeiten ohne guten Grund.** Aktuell: keine. Import/Export-Werkzeuge kommen später als eigene Bausteine (siehe Docs/DATABASE.md, „Daten von anderen Tools“).
+
+## Daten
+
+`~/Library/Application Support/DigitalesHaushaltsbuch/haushaltsbuch.sqlite`, Backups daneben im Ordner `backups/`
+(automatisch einmal täglich, vor jedem Update und per Knopf „Backup jetzt erstellen“).
+**Von der Python-Version 0.3:** Beim ersten Start wird deren `household.db` kopiert und aktualisiert. Das Original bleibt unverändert.
+
+## Noch nicht enthalten
+
+Import/Export (Excel, CSV), Erstattungen („Kinder“ einer Einnahme), Konten, Diagramme, Einstellungsdialog, signierte App.
+Für Erstattungen und Konten ist die Datenbank vorbereitet (siehe Docs/DATABASE.md, „Geplante Erweiterungen“).

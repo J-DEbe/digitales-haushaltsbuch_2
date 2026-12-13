@@ -1,0 +1,108 @@
+import Foundation
+import HBCore
+
+/// Öffnet die Datenbank, wendet Migrationen an, legt Backups an und liefert die Repositories.
+/// Das ist der einzige Einstiegspunkt in HBStore – die App kennt sonst nichts von SQLite.
+public final class DatabaseManager {
+    public let databaseURL: URL
+    public let backupDirectory: URL
+    public let ledger: LedgerRepository
+    public let rules: RuleRepository
+    public let budgets: BudgetRepository
+    let database: SQLiteDatabase
+
+    /// Öffnet die Datenbankdatei (wird angelegt, falls sie fehlt) und bringt sie auf den neuesten Stand.
+    /// Vor dem Update einer bereits benutzten Datenbank entsteht automatisch ein Backup.
+    public init(databaseURL: URL) throws {
+        self.databaseURL = databaseURL
+        let directory = databaseURL.deletingLastPathComponent()
+        let backups = directory.appendingPathComponent("backups", isDirectory: true)
+        try FileManager.default.createDirectory(at: backups, withIntermediateDirectories: true)
+        self.backupDirectory = backups
+
+        let db = try SQLiteDatabase(path: databaseURL.path)
+        self.database = db
+        self.ledger = SQLiteLedgerRepository(db)
+        self.rules = SQLiteRuleRepository(db)
+        self.budgets = SQLiteBudgetRepository(db)
+
+        try db.migrate { [self] in
+            try backup(to: backups.appendingPathComponent("vor-update-\(Self.stamp()).sqlite"))
+        }
+    }
+
+    // MARK: Standardort
+
+    /// ~/Library/Application Support/DigitalesHaushaltsbuch (per Umgebungsvariable HAUSHALTSBUCH_DATA_DIR änderbar).
+    public static func defaultDirectory() -> URL {
+        if let override = ProcessInfo.processInfo.environment["HAUSHALTSBUCH_DATA_DIR"], !override.isEmpty {
+            return URL(fileURLWithPath: (override as NSString).expandingTildeInPath, isDirectory: true)
+        }
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return support.appendingPathComponent("DigitalesHaushaltsbuch", isDirectory: true)
+    }
+
+    /// Öffnet die Standarddatenbank. Gibt es noch keine, wird eine vorhandene Datenbank der
+    /// Python-Version (`household.db`) kopiert; das Original bleibt unverändert.
+    public static func openDefault() throws -> DatabaseManager {
+        let directory = defaultDirectory()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let target = directory.appendingPathComponent("haushaltsbuch.sqlite")
+        if !FileManager.default.fileExists(atPath: target.path) {
+            let support = directory.deletingLastPathComponent()
+            let candidates = [directory.appendingPathComponent("household.db"),
+                              support.appendingPathComponent("Digitales Haushaltsbuch/household.db")]
+            if let legacy = candidates.first(where: { FileManager.default.fileExists(atPath: $0.path) }) {
+                try FileManager.default.copyItem(at: legacy, to: target)
+            }
+        }
+        return try DatabaseManager(databaseURL: target)
+    }
+
+    // MARK: Backup und Prüfung
+
+    /// Konsistente Kopie der Datenbank (auch während die App läuft). Eine vorhandene Zieldatei wird ersetzt.
+    public func backup(to url: URL) throws {
+        if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+        let path = url.path.replacingOccurrences(of: "'", with: "''")
+        try database.exec("VACUUM INTO '\(path)'")
+    }
+
+    /// Backup mit Zeitstempel im Backup-Ordner. Gibt den Dateipfad zurück.
+    @discardableResult
+    public func backupNow() throws -> URL {
+        let url = backupDirectory.appendingPathComponent("backup-\(Self.stamp()).sqlite")
+        try backup(to: url)
+        return url
+    }
+
+    /// Legt höchstens ein automatisches Backup pro Tag an und behält die letzten `keep`.
+    @discardableResult
+    public func autoBackupIfNeeded(keep: Int = 14) throws -> URL? {
+        let today = backupDirectory.appendingPathComponent("auto-\(CalendarDate.today.iso).sqlite")
+        var created: URL?
+        if !FileManager.default.fileExists(atPath: today.path) {
+            try backup(to: today)
+            created = today
+        }
+        let autos = try FileManager.default.contentsOfDirectory(atPath: backupDirectory.path)
+            .filter { $0.hasPrefix("auto-") && $0.hasSuffix(".sqlite") }
+            .sorted()
+        for old in autos.dropLast(max(keep, 1)) {
+            try? FileManager.default.removeItem(at: backupDirectory.appendingPathComponent(old))
+        }
+        return created
+    }
+
+    /// `true`, wenn SQLite die Datei als intakt meldet.
+    public func integrityCheck() throws -> Bool {
+        try database.query("PRAGMA integrity_check") { $0.text(0) } == ["ok"]
+    }
+
+    private static func stamp() -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd-HHmmss"
+        return formatter.string(from: Date())
+    }
+}

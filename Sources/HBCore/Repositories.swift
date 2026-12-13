@@ -1,0 +1,50 @@
+import Foundation
+
+/// Schnittstellen zur Datenhaltung. HBCore definiert sie, HBStore implementiert sie.
+/// Repositories enthalten keine Fachregeln – die stehen in den Services.
+
+public protocol LedgerRepository {
+    // Kategorien
+    func categories(kind: Kind?, includeInactive: Bool) throws -> [BookingCategory]
+    func insertCategory(name: String, kind: Kind) throws -> BookingCategory
+    func renameCategory(id: Int64, name: String) throws
+    func setCategoryActive(id: Int64, isActive: Bool) throws
+
+    // Buchungen (alles außer `trashedBookings` ignoriert Gelöschtes)
+    func bookings(in range: DateRange?, kind: Kind?) throws -> [Booking]
+    func trashedBookings() throws -> [Booking]
+    func booking(id: Int64) throws -> Booking?
+    func insertBooking(_ draft: BookingDraft) throws -> Int64
+    func updateBooking(_ draft: BookingDraft) throws
+    func moveToTrash(id: Int64) throws
+    func restoreFromTrash(id: Int64) throws
+
+    // Statistik – liest die *wirksamen* Beträge
+    func years() throws -> [Int]
+    func totals(in range: DateRange?) throws -> Totals
+    func monthlySums(year: Int) throws -> [MonthlySum]
+}
+
+public protocol RuleRepository {
+    func rules(kind: Kind?) throws -> [KeywordRule]
+    func addRule(keyword: String, categoryID: Int64) throws
+    func deleteRule(id: Int64) throws
+}
+
+public struct BudgetEntry: Hashable, Sendable {
+    public let categoryID: Int64
+    public let month: Int
+    public let cents: Int
+
+    public init(categoryID: Int64, month: Int, cents: Int) {
+        self.categoryID = categoryID
+        self.month = month
+        self.cents = cents
+    }
+}
+
+public protocol BudgetRepository {
+    func budgets(year: Int) throws -> [BudgetEntry]
+    /// Ersetzt die 12 Monatsbudgets jeder genannten Kategorie – alles in einer Transaktion.
+    func saveBudgets(year: Int, monthlyCentsByCategory: [Int64: [Int]]) throws
+}
