@@ -74,14 +74,20 @@ struct PromptSheet: View {
     }
 }
 
-/// Betrag, rechtsbündig, mit gleich breiten Ziffern.
+/// Betrag, rechtsbündig, mit gleich breiten Ziffern. `currency` nil = Euro.
 struct MoneyText: View {
     let cents: Int
+    var currency: Currency? = nil
     var dashForZero = false
 
     var body: some View {
-        Text(dashForZero && cents == 0 ? "–" : Money.format(cents))
+        Text(dashForZero && cents == 0 ? "–" : formatted)
             .monospacedDigit()
             .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    private var formatted: String {
+        if let currency { return Money.format(cents, currency: currency) }
+        return Money.format(cents)
     }
 }

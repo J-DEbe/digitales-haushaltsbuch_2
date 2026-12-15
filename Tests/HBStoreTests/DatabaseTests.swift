@@ -50,6 +50,54 @@ final class DatabaseTests: StoreTestCase {
         XCTAssertThrowsError(try raw.run("DELETE FROM categories WHERE id = ?", [expense.id]))   // hat Buchungen
     }
 
+    /// Spalten `currency`/`rate_ppm` sind durch CHECK-Regeln geschützt – auch für fremde Programme.
+    func testCurrencyColumnsRejectBadValues() throws {
+        let expense = try category("Lebensmittel", .expense)
+        let raw = try SQLiteDatabase(path: databaseURL.path)
+        try raw.exec("PRAGMA foreign_keys = OFF")
+        let insert = """
+            INSERT INTO transactions(date, amount_cents, type, category_id, currency, rate_ppm, created_at, updated_at)
+            VALUES(?, ?, ?, ?, ?, ?, 'x', 'x')
+            """
+        XCTAssertThrowsError(try raw.run(insert, ["2026-12-11", 5, "expense", expense.id, "usd", 923456]))
+        XCTAssertThrowsError(try raw.run(insert, ["2026-12-11", 5, "expense", expense.id, "EU", 923456]))
+        XCTAssertThrowsError(try raw.run(insert, ["2026-12-11", 5, "expense", expense.id, "EURO", 923456]))
+        XCTAssertThrowsError(try raw.run(insert, ["2026-12-11", 5, "expense", expense.id, "USD", 0]))
+        XCTAssertThrowsError(try raw.run(insert, ["2026-12-11", 5, "expense", expense.id, "USD", -1]))
+        XCTAssertThrowsError(try raw.run(insert, ["2026-12-11", 5, "expense", expense.id, "USD", 100_000_001]))
+        XCTAssertNoThrow(try raw.run(insert, ["2026-12-11", 5, "expense", expense.id, "USD", 923456]))
+        // Ohne die neuen Spalten gilt der Standard: EUR mit Einheitskurs.
+        let legacy = "INSERT INTO transactions(date, amount_cents, type, category_id, created_at, updated_at) VALUES(?, ?, ?, ?, 'x', 'x')"
+        XCTAssertNoThrow(try raw.run(legacy, ["2026-12-12", 5, "expense", expense.id]))
+        let row = try raw.query("SELECT currency, rate_ppm FROM transactions WHERE date = '2026-12-12'", []) { ($0.text(0), $0.int(1)) }.first
+        XCTAssertEqual(row?.0, "EUR")
+        XCTAssertEqual(row?.1, 1_000_000)
+    }
+
+    /// Migration 6: Altbuchungen werden EUR mit Einheitskurs – ihre Beträge bleiben unverändert.
+    func testForeignCurrencyMigrationLeavesOldBookingsUnchanged() throws {
+        manager = nil; ledger = nil; budgets = nil
+        let legacy = directory.appendingPathComponent("legacy.sqlite")
+        do {
+            let db = try SQLiteDatabase(path: legacy.path)
+            try db.exec("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
+            try db.exec(Migrations.v1)
+            try db.exec(Migrations.v2)
+            try db.exec("INSERT INTO schema_migrations VALUES(1, 'x'), (2, 'x')")
+            try db.exec("""
+                INSERT INTO transactions(date, amount_cents, type, category_id, description, created_at, updated_at)
+                VALUES('2026-11-03', 4250, 'expense', 6, 'REWE Einkauf', 'x', 'x')
+                """)
+        }
+        let upgraded = try DatabaseManager(databaseURL: legacy)
+        let raw = try SQLiteDatabase(path: legacy.path)
+        let row = try raw.query("SELECT currency, rate_ppm FROM transactions", []) { ($0.text(0), $0.int(1)) }.first
+        XCTAssertEqual(row?.0, "EUR")
+        XCTAssertEqual(row?.1, 1_000_000)
+        let service = LedgerService(repository: upgraded.ledger, rules: upgraded.rules)
+        XCTAssertEqual(try service.totals(year: 2026, month: 11).expense, 4250, "Effectiv-Betrag unverändert")
+    }
+
     func testBackupRoundTrip() throws {
         let food = try category("Lebensmittel", .expense)
         try add("2026-05-01", 100, .expense, food)

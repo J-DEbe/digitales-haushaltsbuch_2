@@ -29,6 +29,18 @@ final class MoneyTests: XCTestCase {
             XCTAssertEqual(try Money.parse(Money.format(cents, symbol: false)), cents)
         }
     }
+
+    func testFormatWithForeignCurrency() {
+        XCTAssertEqual(Money.format(8500, currency: Currency(code: "USD")), "85,00 $")
+        XCTAssertEqual(Money.format(123456, currency: .eur), "1.234,56 €")
+        XCTAssertEqual(Money.format(8500, currency: Currency(code: "USD"), symbol: false), "85,00")
+        XCTAssertEqual(Money.format(-250, currency: Currency(code: "GBP")), "-2,50 £")
+    }
+
+    func testParseIgnoresDollarSign() throws {
+        XCTAssertEqual(try Money.parse("$12,5"), 1250)
+        XCTAssertEqual(try Money.parse("12,5 $"), 1250)
+    }
 }
 
 final class CalendarDateTests: XCTestCase {

@@ -32,8 +32,18 @@ struct BookingsView: View {
                 TableColumn("Wer?") { booking in Text(booking.person) }
                     .width(min: 70, ideal: 100, max: 150)
                 TableColumn("Beschreibung") { booking in Text(booking.description) }
-                TableColumn("Betrag") { booking in MoneyText(cents: booking.amountCents) }
+                TableColumn("Betrag") { booking in MoneyText(cents: booking.amountCents, currency: booking.currency) }
                     .width(min: 100, ideal: 120, max: 160)
+                TableColumn("in €") { booking in
+                    // Umrechnung nur bei Fremdwährung; EUR steht schon in Euro.
+                    // (Bedingte Spalten bräuchten macOS 14.4 – das Paket zielt auf 14.0.)
+                    if booking.currency == .eur {
+                        Text("–").foregroundStyle(.tertiary)
+                    } else {
+                        MoneyText(cents: booking.euroCents)
+                    }
+                }
+                .width(min: 80, ideal: 100, max: 130)
             }
             .contextMenu(forSelectionType: Booking.ID.self) { ids in
                 if let id = ids.first, let booking = bookings.first(where: { $0.id == id }) {

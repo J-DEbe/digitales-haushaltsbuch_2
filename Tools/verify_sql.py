@@ -74,7 +74,7 @@ def rejected(conn, sql, args=()):
 print("Frische Datenbank")
 conn = open_db()
 migrate(conn)
-check("alle 5 Migrationen angewendet", [r[0] for r in conn.execute("SELECT version FROM schema_migrations ORDER BY 1")] == [1, 2, 3, 4, 5])
+check("alle Migrationen angewendet", [r[0] for r in conn.execute("SELECT version FROM schema_migrations ORDER BY 1")] == sorted(migrations()))
 check("13 Standardkategorien", conn.execute("SELECT COUNT(*) FROM categories").fetchone()[0] == 13)
 check("22 Standardregeln", conn.execute("SELECT COUNT(*) FROM category_rules").fetchone()[0] == 22)
 migrate(conn)
@@ -111,6 +111,23 @@ check("gelöschte Buchung fehlt in v_effective", conn.execute("SELECT COUNT(*) F
 conn.execute("UPDATE transactions SET deleted_at=NULL")
 check("wiederhergestellte Buchung ist wieder da", conn.execute("SELECT COUNT(*) FROM v_effective").fetchone()[0] == 1)
 
+# ---------------------------------------------------------------- 3b. Fremdwährungen (Migration 6)
+print("Fremdwährungen: Kurs-Schnappschuss und Umrechnung in v_effective")
+cur = open_db()
+migrate(cur)
+exp_id = cur.execute("SELECT id FROM categories WHERE type='expense' LIMIT 1").fetchone()[0]
+CUR_INS = "INSERT INTO transactions(date,amount_cents,type,category_id,currency,rate_ppm,created_at,updated_at) VALUES(?,?,?,?,?,?, 'x','x')"
+check("gültige USD-Buchung wird angenommen", not rejected(cur, CUR_INS, ("2026-12-11", 8500, "expense", exp_id, "USD", 923456)))
+check("INSERT ohne die neuen Spalten funktioniert weiter (Standard EUR)", not rejected(cur, INS, ("2026-12-12", 500, "expense", exp_id)))
+check("Kleinschreibung 'usd' abgelehnt", rejected(cur, CUR_INS, ("2026-12-11", 5, "expense", exp_id, "usd", 923456)))
+check("Zwei-Buchstaben-Code abgelehnt", rejected(cur, CUR_INS, ("2026-12-11", 5, "expense", exp_id, "EU", 923456)))
+check("Kurs 0 abgelehnt", rejected(cur, CUR_INS, ("2026-12-11", 5, "expense", exp_id, "USD", 0)))
+check("Kurs über 100 € je Einheit abgelehnt", rejected(cur, CUR_INS, ("2026-12-11", 5, "expense", exp_id, "USD", 100000001)))
+check("USD wird in Euro umgerechnet (85,00 $ × 0,923456 → 78,49 €)",
+      cur.execute("SELECT v.effective_cents FROM v_effective v JOIN transactions t ON t.id = v.id WHERE t.currency='USD'").fetchone()[0] == 7849)
+check("EUR bleibt unverändert",
+      cur.execute("SELECT v.effective_cents FROM v_effective v JOIN transactions t ON t.id = v.id WHERE t.currency='EUR'").fetchone()[0] == 500)
+
 # ---------------------------------------------------------------- 4. Update einer Datenbank der Python-Version 0.2/0.3
 print("Update einer 0.3-Datenbank (Python-Schema) ohne Datenverlust")
 sys.path.insert(0, str(ROOT.parent / "haushaltsbuch" / "src"))
@@ -122,6 +139,8 @@ before = old.execute("SELECT id,date,amount_cents,type,category_id,description F
 migrate(old)
 after = old.execute("SELECT id,date,amount_cents,type,category_id,description FROM transactions ORDER BY id").fetchall()
 check("Buchungen unverändert (IDs, Beträge, Texte)", before == after)
+check("Altdaten sind EUR mit Einheitskurs", old.execute(
+    "SELECT COUNT(*) FROM transactions WHERE currency <> 'EUR' OR rate_ppm <> 1000000").fetchone()[0] == 0)
 
 print("Update scheitert sauber bei kaputten Altdaten")
 bad = open_db()

@@ -20,6 +20,7 @@ enum Migrations {
         Migration(version: 3, name: "Gehärtetes Buchungsschema, Papierkorb, View v_effective", sql: v3),
         Migration(version: 4, name: "Budgets", sql: v4),
         Migration(version: 5, name: "Person je Buchung („Wer?“)", sql: v5),
+        Migration(version: 6, name: "Fremdwährungen mit Wechselkurs je Buchung", sql: v6),
     ]
 
     static let v1 = """
@@ -142,6 +143,25 @@ enum Migrations {
     /// Wer hat die Ausgabe getätigt? Optionales Freitext-Feld; alter Daten bleibt leer ('').
     static let v5 = """
     ALTER TABLE transactions ADD COLUMN person TEXT NOT NULL DEFAULT '';
+    """
+
+    /// Fremdwährungen: Jede Buchung kann in einer anderen Währung erfasst werden. Der Betrag
+    /// (`amount_cents`) ist dann in dieser Währung; `rate_ppm` speichert den Wechselkurs als
+    /// Schnappschuss (Euro je 1 Einheit × 1 000 000, s. HBCore `ExchangeRate`). Bestehende
+    /// Buchungen sind EUR mit Einheitskurs – ihre Effectiv-Beträge bleiben unverändert.
+    /// Die View `v_effective` rechnet alle Beträge in Euro um, damit Statistiken unverändert
+    /// in Euro lesen (Docs/DATABASE.md).
+    static let v6 = """
+    ALTER TABLE transactions ADD COLUMN currency TEXT NOT NULL DEFAULT 'EUR'
+        CHECK(currency GLOB '[A-Z][A-Z][A-Z]');
+    ALTER TABLE transactions ADD COLUMN rate_ppm INTEGER NOT NULL DEFAULT 1000000
+        CHECK(rate_ppm BETWEEN 1 AND 100000000);
+    DROP VIEW v_effective;
+    CREATE VIEW v_effective AS
+    SELECT id, date, type, category_id,
+           CAST((amount_cents * rate_ppm + 500000) / 1000000 AS INTEGER) AS effective_cents
+    FROM transactions
+    WHERE deleted_at IS NULL;
     """
 }
 

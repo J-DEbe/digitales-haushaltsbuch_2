@@ -80,6 +80,39 @@ class DatabaseImportTests: StoreTestCase {
         XCTAssertEqual(report.bookingsSkipped, 1)
     }
 
+    /// Währung und Kurs gehören zur Buchung und zur Dubletten-Erkennung.
+    func testForeignCurrencyBookingIsImportedWithRate() throws {
+        let food = try XCTUnwrap(sourceLedger.categories(kind: .expense).first { $0.name == "Lebensmittel" })
+        try sourceLedger.save(BookingDraft(date: CalendarDate(iso: "2026-02-10")!, amountCents: 8500, kind: .expense,
+                                           categoryID: food.id, description: "Amazon",
+                                           currency: Currency(code: "USD"), rate: ExchangeRate(ppm: 923_456)))
+
+        let report = try manager.importDatabase(from: sourceURL)
+
+        XCTAssertEqual(report.bookingsImported, 1)
+        let booking = try XCTUnwrap(ledger.bookings(year: 2026, month: 2).first)
+        XCTAssertEqual(booking.currency.code, "USD")
+        XCTAssertEqual(booking.rate.ppm, 923_456)
+        XCTAssertEqual(booking.euroCents, 7849)
+        XCTAssertEqual(try ledger.totals(year: 2026, month: 2).expense, 7849, "Statistik rechnet in Euro")
+    }
+
+    /// Gleicher Betrag am gleichen Tag, andere Währung: keine Dublette.
+    func testDifferentCurrencyIsNotADuplicate() throws {
+        let food = try XCTUnwrap(sourceLedger.categories(kind: .expense).first { $0.name == "Lebensmittel" })
+        try sourceLedger.save(BookingDraft(date: CalendarDate(iso: "2026-02-10")!, amountCents: 999, kind: .expense,
+                                           categoryID: food.id, description: "Museum",
+                                           currency: Currency(code: "CHF"), rate: ExchangeRate(ppm: 950_000)))
+        let targetFood = try XCTUnwrap(ledger.categories(kind: .expense).first { $0.name == "Lebensmittel" })
+        try ledger.save(BookingDraft(date: CalendarDate(iso: "2026-02-10")!, amountCents: 999, kind: .expense,
+                                     categoryID: targetFood.id, description: "Museum"))   // EUR, gleicher Betrag
+
+        let report = try manager.importDatabase(from: sourceURL)
+
+        XCTAssertEqual(report.bookingsImported, 1)
+        XCTAssertEqual(try ledger.bookings(year: 2026, month: 2).count, 2)
+    }
+
     func testTrashedBookingsStayTrashed() throws {
         let id = try addSourceBooking()
         try sourceLedger.moveToTrash(id: id)

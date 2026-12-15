@@ -35,7 +35,7 @@ extension DatabaseManager {
     ///   vorhandene Budgets und Regeln bleiben, Buchungen werden als neue Zeilen angelegt
     ///   (inkl. Papierkorb-Status und Zeitstempel).
     /// - Dubletten: Eine Buchung wird übersprungen, wenn im Ziel bereits eine identische Buchung
-    ///   (Datum, Betrag, Art, Kategorie, Text, „Wer?“, Papierkorb-Status) existiert.
+    ///   (Datum, Betrag, Art, Kategorie, Text, „Wer?“, Währung, Kurs, Papierkorb-Status) existiert.
     ///   Ein Mehrfach-Import desselben Files ist daher ungefährlich.
     /// - Vor dem Import entsteht automatisch ein Backup (`backups/vor-import-….sqlite`).
     public func importDatabase(from url: URL) throws -> DatabaseImportReport {
@@ -89,6 +89,7 @@ extension DatabaseManager {
         struct BookingKey: Hashable {
             let date: String; let cents: Int; let type: String
             let categoryID: Int64; let description: String; let person: String; let trashed: Bool
+            let currency: String; let ratePPM: Int
         }
 
         return try database.transaction {
@@ -123,34 +124,39 @@ extension DatabaseManager {
             // Buchungen: vorhandene Einträge als Schlüsselset merken, gleiche Zeilen überspringen.
             var keys = Set<BookingKey>()
             let targetBookings = try database.query("""
-                SELECT date, amount_cents, type, category_id, description, person, deleted_at FROM transactions
+                SELECT date, amount_cents, type, category_id, description, person, currency, rate_ppm, deleted_at
+                FROM transactions
                 """) {
                 BookingKey(date: $0.text(0), cents: Int($0.int(1)), type: $0.text(2), categoryID: $0.int(3),
-                           description: $0.text(4), person: $0.text(5), trashed: !$0.text(6).isEmpty)
+                           description: $0.text(4), person: $0.text(5), trashed: !$0.text(8).isEmpty,
+                           currency: $0.text(6), ratePPM: Int($0.int(7)))
             }
             keys.formUnion(targetBookings)
 
             let sourceBookings = try source.database.query("""
-                SELECT date, amount_cents, type, category_id, description, person, created_at, updated_at, deleted_at
+                SELECT date, amount_cents, type, category_id, description, person, currency, rate_ppm,
+                       created_at, updated_at, deleted_at
                 FROM transactions ORDER BY id
                 """) {
                 (date: $0.text(0), cents: Int($0.int(1)), type: $0.text(2), categoryID: $0.int(3),
-                 description: $0.text(4), person: $0.text(5), created: $0.text(6), updated: $0.text(7),
-                 trashed: !$0.text(8).isEmpty, deletedAt: $0.text(8).isEmpty ? nil : $0.text(8))
+                 description: $0.text(4), person: $0.text(5), currency: $0.text(6), ratePPM: Int($0.int(7)),
+                 created: $0.text(8), updated: $0.text(9),
+                 trashed: !$0.text(10).isEmpty, deletedAt: $0.text(10).isEmpty ? nil : $0.text(10))
             }
             var bookingsImported = 0, bookingsSkipped = 0
             for booking in sourceBookings {
                 guard let categoryID = idMap[booking.categoryID] else { bookingsSkipped += 1; continue }
                 let key = BookingKey(date: booking.date, cents: booking.cents, type: booking.type,
                                      categoryID: categoryID, description: booking.description,
-                                     person: booking.person, trashed: booking.trashed)
+                                     person: booking.person, trashed: booking.trashed,
+                                     currency: booking.currency, ratePPM: booking.ratePPM)
                 guard !keys.contains(key) else { bookingsSkipped += 1; continue }
                 try database.run("""
                     INSERT INTO transactions(date, amount_cents, type, category_id, description, person,
-                                             created_at, updated_at, deleted_at)
-                    VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                             currency, rate_ppm, created_at, updated_at, deleted_at)
+                    VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, [key.date, key.cents, key.type, categoryID, key.description, key.person,
-                          booking.created, booking.updated, booking.deletedAt])
+                          key.currency, key.ratePPM, booking.created, booking.updated, booking.deletedAt])
                 keys.insert(key)
                 bookingsImported += 1
             }

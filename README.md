@@ -1,18 +1,20 @@
 # Digitales Haushaltsbuch (SwiftUI)
 
 Lokales Haushaltsbuch für den Mac. Einnahmen und Ausgaben erfassen, nach Monat/Jahr auswerten,
-Budgets mit Übertrag je Monat. Alles liegt in einer SQLite-Datei auf Ihrem Mac, ohne Cloud und ohne Fremdbibliotheken.
+Budgets mit Übertrag je Monat. Buchungen können auch in Fremdwährungen (z. B. USD) mit eigenem
+Wechselkurs erfasst werden – alle Statistiken bleiben in Euro. Alles liegt in einer SQLite-Datei
+auf Ihrem Mac, ohne Cloud und ohne Fremdbibliotheken.
 
 ## Starten (macOS 14 oder neuer, Xcode oder Command Line Tools)
 
 ```bash
-cd Haushaltsbuch
-swift test              # Tests (Core + Store)
-swift run Haushaltsbuch # App starten
-scripts/make-app.sh     # optional: erzeugt dist/Digitales Haushaltsbuch.app zum Doppelklicken
+# im Projektordner (dieses Repository)
+swift test                  # Tests (Core + Store)
+swift run HaushaltsbuchApp  # App starten (Entwurfs-Build, ohne .app-Paket)
+scripts/make-app.sh         # optional: erzeugt dist/Digitales Haushaltsbuch.app zum Doppelklicken
 ```
 
-Alternativ in Xcode: `File ▸ Open…` und die Datei `Package.swift` wählen, Scheme „Haushaltsbuch“ starten.
+Alternativ in Xcode: `File ▸ Open…` und die Datei `Package.swift` wählen, Scheme „HaushaltsbuchApp“ starten.
 Python-Entwickler: `python3 Tools/verify_sql.py` prüft das Datenbank-SQL gegen echtes SQLite (ohne Swift).
 
 ## Aufbau in einem Bild
@@ -64,6 +66,7 @@ für den Entwickler: [Docs/UPDATES.md](Docs/UPDATES.md)
 
 ## Noch nicht enthalten
 
-CSV/Excel-Import/-Export, Erstattungen („Kinder“ einer Einnahme), Konten, Diagramme, Einstellungsdialog, signierte App.
+CSV/Excel-Import/-Export, Erstattungen („Kinder“ einer Einnahme), Konten, Diagramme, Einstellungsdialog,
+signierte App, automatischer Wechselkurs-Abruf (Kurse werden aktuell im Buchungs-Dialog eingegeben).
 Eine bestehende Datenbank Datei importieren ist möglich (siehe „Daten“ oben).
 Für Erstattungen und Konten ist die Datenbank vorbereitet (siehe Docs/DATABASE.md, „Geplante Erweiterungen“).

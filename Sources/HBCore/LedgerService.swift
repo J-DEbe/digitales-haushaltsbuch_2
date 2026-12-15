@@ -6,12 +6,16 @@ public final class LedgerService {
     private let repository: LedgerRepository
     private let ruleRepository: RuleRepository
     private let strategy: CategorizationStrategy
+    /// Optionale Quelle für automatische Kurse (z. B. Abruf am Buchungs-Tag); heute meist `nil`.
+    private let rateProvider: ExchangeRateProviding?
 
     public init(repository: LedgerRepository, rules: RuleRepository,
-                strategy: CategorizationStrategy = KeywordStrategy()) {
+                strategy: CategorizationStrategy = KeywordStrategy(),
+                rateProvider: ExchangeRateProviding? = nil) {
         self.repository = repository
         self.ruleRepository = rules
         self.strategy = strategy
+        self.rateProvider = rateProvider
     }
 
     // MARK: Kategorien
@@ -89,6 +93,15 @@ public final class LedgerService {
         var clean = draft
         clean.description = draft.description.trimmingCharacters(in: .whitespacesAndNewlines)
         clean.person = draft.person.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Währung und Kurs: EUR rechnet nicht um; jede Fremdwährung braucht einen plausiblen Kurs.
+        if clean.currency == .eur {
+            clean.rate = .unit
+        } else {
+            guard let rate = clean.rate, ExchangeRate.isValidPPM(rate.ppm) else {
+                throw LedgerError.invalid("Bitte einen Wechselkurs angeben (Euro je 1 \(clean.currency.code)).")
+            }
+            clean.rate = rate
+        }
         if let id = clean.id {
             try repository.updateBooking(clean)
             return id
@@ -102,6 +115,16 @@ public final class LedgerService {
 
     /// Bereits verwendete Namen aus „Wer?“ – für Vorschläge im Buchungs-Dialog.
     public func knownPersons() throws -> [String] { try repository.knownPersons() }
+
+    /// Kursvorschlag für den Buchungs-Dialog: erst die externe Quelle (heute meist keine,
+    /// später z. B. der automatische Abruf am Buchungs-Tag), sonst der Kurs der letzten
+    /// Buchung in dieser Währung.
+    public func suggestedRate(for currency: Currency, date: CalendarDate) -> ExchangeRate? {
+        if let provider = rateProvider, let provided = try? provider.rate(currency: currency, date: date) {
+            return provided
+        }
+        return try? repository.lastUsedRate(for: currency)
+    }
 
     // MARK: Statistik
 

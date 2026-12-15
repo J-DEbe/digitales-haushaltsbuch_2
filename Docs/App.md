@@ -13,7 +13,7 @@ Sources/App/
 │   └── Components.swift     MetricCard, MoneyText, PromptSheet, .errorAlert(_)
 └── Features/                ein Ordner je Bereich
     ├── Dashboard/   Übersicht (Monat/Jahr)
-    ├── Bookings/    Buchungen + Editor + Papierkorb
+    ├── Bookings/    Buchungen + Editor (inkl. Fremdwährung mit Kurs) + Papierkorb
     ├── Categories/  Kategorien + Stichwort-Regeln
     ├── Budgets/     Monats- und Jahresansicht + Editor
     ├── Reports/     Jahresübersicht

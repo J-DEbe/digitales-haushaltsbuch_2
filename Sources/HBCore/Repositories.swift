@@ -26,6 +26,10 @@ public protocol LedgerRepository {
 
     /// Bereits verwendete Personen („Wer?“-Vorschläge), am häufigsten zuerst.
     func knownPersons() throws -> [String]
+
+    /// Kurs der letzten Buchung in dieser Währung (Vorschlag im Buchungs-Dialog);
+    /// `nil`, wenn die Währung noch nie verwendet wurde.
+    func lastUsedRate(for currency: Currency) throws -> ExchangeRate?
 }
 
 public protocol RuleRepository {

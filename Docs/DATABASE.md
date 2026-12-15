@@ -8,13 +8,17 @@ Wer von außen Daten liest oder schreibt, hält sich an dieses Dokument.
 | Tabelle | Inhalt |
 |---|---|
 | `categories` | `id`, `name`, `type` (`income`/`expense`), `is_active`; eindeutig je (`name`,`type`) |
-| `transactions` | `id`, `date` (`YYYY-MM-DD`), `amount_cents` (> 0), `type`, `category_id`, `description`, `person` („Wer?“, optional, Standard `''`), `created_at`, `updated_at`, `deleted_at` (Papierkorb) |
+| `transactions` | `id`, `date` (`YYYY-MM-DD`), `amount_cents` (> 0), `type`, `category_id`, `description`, `person` („Wer?“, optional, Standard `''`), `currency` (ISO-4217, Standard `'EUR'`), `rate_ppm` (Wechselkurs-Schnappschuss, Standard `1000000`), `created_at`, `updated_at`, `deleted_at` (Papierkorb) |
 | `category_rules` | Stichwort → Kategorie für die automatische Zuordnung |
 | `budgets` | je (`category_id`, `year`, `month`) ein Betrag in Cent (≥ 0) |
 | `settings`, `schema_migrations` | Einstellungen, Versionsstand des Schemas |
-| **View `v_effective`** | wirksame Buchungen: ohne Papierkorb, mit `effective_cents`. **Alle Statistiken lesen diese View.** |
+| **View `v_effective`** | wirksame Buchungen: ohne Papierkorb, mit `effective_cents` (Betrag in **Euro**, über den je Buchung gespeicherten Kurs umgerechnet). **Alle Statistiken lesen diese View.** |
 
-Konventionen: Geld = ganze Cent. Die Richtung steckt in `type`, `amount_cents` ist immer positiv. Datum = Text `YYYY-MM-DD`. Zeiträume als `date >= start AND date < ende`.
+Konventionen: Geld = ganze Cent. Die Richtung steckt in `type`, `amount_cents` ist immer positiv –
+und ist in der Währung der Buchung (`currency`). `rate_ppm` = Euro je 1 Einheit der Fremdwährung ×
+1 000 000 (Beispiel: 1 USD = 0,923456 € → `923456`; EUR = immer `1000000`). Die Umrechnung
+`effective_cents = (amount_cents * rate_ppm + 500000) / 1000000` (kaufmännisch gerundet) steckt in
+`v_effective`; dort ist alles in Euro. Datum = Text `YYYY-MM-DD`. Zeiträume als `date >= start AND date < ende`.
 
 ## Schutz, den die Datenbank selbst bietet
 
@@ -28,6 +32,8 @@ Gilt auch dann, wenn ein anderes Programm hineinschreibt und Fremdschlüssel **n
 | Löschen einer Kategorie, die Buchungen oder Budgets hat | Trigger |
 | Ändern der Art einer benutzten Kategorie | Trigger |
 | Budget mit Monat außerhalb 1–12 oder negativem Betrag | CHECK |
+| Währungscode, der kein ISO-4217-Code ist (nur Großbuchstaben, genau 3) | CHECK |
+| Wechselkurs außerhalb 1 … 100 000 000 ppm (0,000001 … 100 € je 1 Einheit) | CHECK |
 
 ## Daten von anderen Tools
 
@@ -63,5 +69,10 @@ zum Zurücknehmen eines Imports, wären die genauere Lösung.
 **Auswertung pro Person:** Die Spalte `person` („Wer?“) liegt seit Migration 5 in `transactions`; ein Bericht „Ausgaben je Person“ braucht dann nur noch Abfrage- und Anzeige-Code.
 
 **Konten:** Tabelle `accounts` und nullable Spalte `account_id` in `transactions`.
+
+**Automatischer Wechselkurs-Abruf:** Der Kurs liegt je Buchung als Schnappschuss in `rate_ppm`
+(Migration 6), damit die Historie unabhängig von künftigen Abrufen stabil bleibt. Ein späterer
+Abruf (z. B. Tageskurse der EZB) füllt nur den Vorschlag im Buchungs-Dialog – die Schnittstelle
+dafür ist HBCores `ExchangeRateProviding`; das Schema ändert sich nicht.
 
 Jede dieser Erweiterungen ist eine neue Migration; bestehende Daten bleiben unberührt.

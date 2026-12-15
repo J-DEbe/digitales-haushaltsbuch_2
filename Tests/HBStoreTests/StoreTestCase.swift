@@ -35,8 +35,10 @@ class StoreTestCase: XCTestCase {
     }
 
     @discardableResult
-    func add(_ iso: String, _ cents: Int, _ kind: Kind, _ category: BookingCategory, _ text: String = "", person: String = "") throws -> Int64 {
+    func add(_ iso: String, _ cents: Int, _ kind: Kind, _ category: BookingCategory, _ text: String = "",
+             person: String = "", currency: Currency = .eur, rate: ExchangeRate? = nil) throws -> Int64 {
         try ledger.save(BookingDraft(date: CalendarDate(iso: iso)!, amountCents: cents, kind: kind,
-                                     categoryID: category.id, description: text, person: person))
+                                     categoryID: category.id, description: text, person: person,
+                                     currency: currency, rate: rate))
     }
 }

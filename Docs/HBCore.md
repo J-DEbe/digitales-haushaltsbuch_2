@@ -6,9 +6,11 @@ Reines Swift, nur Foundation. Kennt weder SQLite noch SwiftUI. Alles hier ist oh
 
 | Datei | Inhalt |
 |---|---|
-| `Money.swift` | `Money.format(cents)` → „1.234,56 €“; `Money.parse(text)` liest deutsche und englische Schreibweise |
+| `Money.swift` | `Money.format(cents)` → „1.234,56 €“, auch `Money.format(cents, currency:)`; `Money.parse(text)` liest deutsche und englische Schreibweise |
 | `CalendarDate.swift` | `CalendarDate` (Jahr/Monat/Tag, kein `Date`), `DateRange` (halboffen), `GermanMonths` |
-| `Models.swift` | `Kind`, `BookingCategory`, `Booking`, `BookingDraft`, `KeywordRule`, `Totals`, `YearlyReport` … |
+| `Currency.swift` | `Currency` (ISO-4217-Code + Anzeige-Zeichen), `.eur`, `catalog` für die Auswahl im Dialog |
+| `ExchangeRate.swift` | `ExchangeRate` (Kurs als ganze Zahl „ppm“: Euro je 1 Einheit × 1 000 000) mit `euroCents(from:)`, `parse`, `format`; `ExchangeRateProviding` (Schnittstelle für spätere automatische Kurse) |
+| `Models.swift` | `Kind`, `BookingCategory`, `Booking` (inkl. `currency`, `rate`, `euroCents`), `BookingDraft`, `KeywordRule`, `Totals`, `YearlyReport` … |
 | `Errors.swift` | `LedgerError` (`.invalid` für Eingaben, `.database` für Datenbankfehler) |
 | `Repositories.swift` | **Schnittstellen zur Datenhaltung** (Protokolle), die HBStore umsetzt |
 | `LedgerService.swift` | Fachregeln für Kategorien, Buchungen, Summen, Jahresauswertung, Regeln |
@@ -20,10 +22,11 @@ Reines Swift, nur Foundation. Kennt weder SQLite noch SwiftUI. Alles hier ist oh
 **Die Oberfläche benutzt nur diese beiden Services:**
 
 ```swift
-LedgerService(repository:rules:strategy:)
+LedgerService(repository:rules:strategy:rateProvider:)
   categories(kind:includeInactive:)  addCategory  ensureCategory  renameCategory  setCategoryActive
   bookings(year:month:kind:)  trashedBookings()  save(_ draft)  moveToTrash(id:)  restoreFromTrash(id:)
   years()  totals(year:month:)  yearlyReport(year:)
+  knownPersons()  suggestedRate(for:date:)
   rules(kind:)  addRule  deleteRule  suggestCategory(description:kind:)
 
 BudgetService(budgets:ledger:carryOverspend:)
@@ -38,12 +41,20 @@ Repositories enthalten *keine* Fachregeln, nur Speichern und Lesen.
 ## Wichtige Regeln
 
 - `save` prüft: Betrag > 0, Kategorie passt zur Art, Kategorie aktiv (eine bestehende Buchung darf ihre inzwischen deaktivierte Kategorie behalten).
+- **Fremdwährungen:** Buchungen können in jeder Währung erfasst werden (`currency`); der Betrag ist dann in dieser Währung.
+  Jede Fremdwährung braucht einen plausiblen Kurs (`rate`, Euro je 1 Einheit als ganze Zahl „ppm“); EUR rechnet
+  nicht um (`rate` ist dann der Einheitskurs). `Booking.euroCents` rechnet über den **gespeicherten** Kurs um –
+  der Historienwert bleibt also auch dann gleich, wenn sich Kurse später ändern.
 - Budgetübertrag: Übriges wandert in den nächsten Monat **desselben Jahres**; am 1. Januar beginnt jede Kategorie bei 0.
   `carryOverspend` (Standard `true`): Überziehungen mindern die Folgemonate; bei `false` wird nur Übriges übertragen.
-- Statistiken (`totals`, `yearlyReport`, Budget-„ausgegeben“) zählen *wirksame* Beträge ohne Papierkorb.
+- Statistiken (`totals`, `yearlyReport`, Budget-„ausgegeben“) zählen *wirksame* Beträge ohne Papierkorb – immer in Euro.
 
 ## Erweitern
 
 - **Andere Kategorisierung:** neue Struktur, die `CategorizationStrategy` erfüllt, im `LedgerService`-Init übergeben.
+- **Automatische Wechselkurse:** Struktur, die `ExchangeRateProviding` erfüllt (z. B. Tageskurse am Buchungs-Tag abrufen),
+  im `LedgerService`-Init als `rateProvider` übergeben. `suggestedRate(for:date:)` hat diese Quelle zuerst im Blick,
+  sonst den Kurs der letzten Buchung in dieser Währung. Gespeichert wird immer der Kurs der Buchung (Schnappschuss).
+- **Neue Währung in der Auswahl:** `Currency`-`catalog` (und ggf. ein Zeichen in `symbols`) ergänzen – mehr nicht.
 - **Neue Fachfunktion:** Methode im passenden Service, Test dazu. Braucht sie neue Daten: Methode im Repository-Protokoll ergänzen und in HBStore umsetzen.
 - **Andere Datenhaltung:** Repository-Protokolle neu umsetzen. HBCore bleibt unverändert.

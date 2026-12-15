@@ -10,7 +10,7 @@ Setzt die Repository-Protokolle aus HBCore mit SQLite um. Nutzt das System-SQLit
 | `DatabaseImporter.swift` | Import: eine andere Datei in die aktuelle Datenbank zusammenführen |
 | `DatabaseRelocation.swift` | Umzug: Datenbank in einen anderen Ordner bringen (ggf. mit Zusammenführung) |
 | `SQLiteDatabase.swift` | Dünner Wrapper um die C-Schnittstelle: `exec`, `run`, `query`, `transaction` |
-| `Migrations.swift` | Das Schema als nummerierte Schritte (v1…v5) und der Migrationsläufer |
+| `Migrations.swift` | Das Schema als nummerierte Schritte (v1…v6) und der Migrationsläufer |
 | `SQLiteLedgerRepository.swift` | Kategorien, Buchungen, Summen, Monatssummen |
 | `SQLiteRuleRepository.swift` | Stichwort-Regeln |
 | `SQLiteBudgetRepository.swift` | Budgets |
@@ -47,7 +47,7 @@ try manager.relocate(to: directory, deleteOriginals:)     // (DatabaseManager, B
    und sonst neu angelegt; Buchungen kommen als neue Zeilen dazu (inkl. Papierkorb-Status und
    Zeitstempel); Stichwort-Regeln und Budgets werden nur ergänzt, Vorhandenes bleibt.
 4. Dubletten: Buchungen, die in **allen** Feldern identisch sind (Datum, Betrag, Art, Kategorie,
-   Text, „Wer?“, Papierkorb), werden übersprungen – ein Mehrfach-Import ist ungefährlich.
+   Text, „Wer?“, Währung, Kurs, Papierkorb), werden übersprungen – ein Mehrfach-Import ist ungefährlich.
    (Feinerer Duplikatschutz per `source`/`external_id` ist in Docs/DATABASE.md geplant.)
 
 ## Ändern des Datenorts
@@ -69,7 +69,8 @@ Die App bekommt den geprüften `DatabaseManager` zurück und arbeitet nahtlos we
 ## Regeln
 
 - SQL steht nur hier. Keine Fachregeln in Repositories.
-- **Statistiken lesen `v_effective`**, nie `transactions`.
+- **Statistiken lesen `v_effective`**, nie `transactions`. Die View rechnet alle Beträge über den je
+  Buchung gespeicherten Wechselkurs (`rate_ppm`, Migration 6) in Euro um.
 - Parameter immer als `?` übergeben, nie in den SQL-Text einbauen (Ausnahme: der Dateipfad bei `VACUUM INTO`, dort maskiert).
 - Neue Tabelle oder Spalte: neue Migration am Ende von `Migrations.all`. Danach `python3 Tools/verify_sql.py`.
 - Die Verbindung ist nicht thread-sicher und wird auf dem Main-Thread benutzt (die Datenmengen sind klein: Abfragen dauern Millisekunden).

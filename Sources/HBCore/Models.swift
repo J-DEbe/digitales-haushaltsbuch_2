@@ -25,6 +25,8 @@ public struct BookingCategory: Identifiable, Hashable, Sendable {
 }
 
 /// Eine gespeicherte Buchung. `amountCents` ist immer positiv; die Richtung steckt in `kind`.
+/// Der Betrag ist in `currency`; `rate` ist der gespeicherte Wechselkurs (Schnappschuss)
+/// in Euro je 1 Einheit – für EUR immer `.unit`.
 public struct Booking: Identifiable, Hashable, Sendable {
     public let id: Int64
     public let date: CalendarDate
@@ -35,9 +37,15 @@ public struct Booking: Identifiable, Hashable, Sendable {
     public let description: String
     /// Wer hat die Buchung getätigt (Name oder generische Angabe); leer, wenn nicht angegeben.
     public let person: String
+    public let currency: Currency
+    public let rate: ExchangeRate
+
+    /// Der Betrag in Euro (über den gespeicherten Kurs, kaufmännisch gerundet).
+    public var euroCents: Int { rate.euroCents(from: amountCents) }
 
     public init(id: Int64, date: CalendarDate, amountCents: Int, kind: Kind,
-                categoryID: Int64, categoryName: String, description: String, person: String = "") {
+                categoryID: Int64, categoryName: String, description: String, person: String = "",
+                currency: Currency = .eur, rate: ExchangeRate = .unit) {
         self.id = id
         self.date = date
         self.amountCents = amountCents
@@ -46,10 +54,13 @@ public struct Booking: Identifiable, Hashable, Sendable {
         self.categoryName = categoryName
         self.description = description
         self.person = person
+        self.currency = currency
+        self.rate = rate
     }
 }
 
 /// Eingabe zum Anlegen (`id == nil`) oder Ändern einer Buchung.
+/// Bei Fremdwährung muss `rate` gesetzt sein (Euro braucht keinen Kurs); `LedgerService.save` prüft das.
 public struct BookingDraft: Sendable {
     public var id: Int64?
     public var date: CalendarDate
@@ -58,9 +69,12 @@ public struct BookingDraft: Sendable {
     public var categoryID: Int64
     public var description: String
     public var person: String
+    public var currency: Currency
+    public var rate: ExchangeRate?
 
     public init(id: Int64? = nil, date: CalendarDate, amountCents: Int, kind: Kind,
-                categoryID: Int64, description: String = "", person: String = "") {
+                categoryID: Int64, description: String = "", person: String = "",
+                currency: Currency = .eur, rate: ExchangeRate? = nil) {
         self.id = id
         self.date = date
         self.amountCents = amountCents
@@ -68,6 +82,8 @@ public struct BookingDraft: Sendable {
         self.categoryID = categoryID
         self.description = description
         self.person = person
+        self.currency = currency
+        self.rate = rate
     }
 }
 

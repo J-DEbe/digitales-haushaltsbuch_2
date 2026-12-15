@@ -15,6 +15,8 @@ struct BookingEditor: View {
     @State private var kind: Kind
     @State private var date: Date
     @State private var amountText: String
+    @State private var currency: Currency
+    @State private var rateText: String
     @State private var note: String
     @State private var person: String
     @State private var categoryID: Int64
@@ -29,6 +31,8 @@ struct BookingEditor: View {
         _kind = State(initialValue: booking?.kind ?? .expense)
         _date = State(initialValue: booking?.date.date ?? Date())
         _amountText = State(initialValue: booking.map { Money.format($0.amountCents, symbol: false) } ?? "")
+        _currency = State(initialValue: booking?.currency ?? .eur)
+        _rateText = State(initialValue: booking.map { $0.currency == .eur ? "" : ExchangeRate.format($0.rate.ppm) } ?? "")
         _note = State(initialValue: booking?.description ?? "")
         _person = State(initialValue: booking?.person ?? "")
         _categoryID = State(initialValue: booking?.categoryID ?? 0)
@@ -44,7 +48,21 @@ struct BookingEditor: View {
                 .pickerStyle(.segmented)
 
                 DatePicker("Datum", selection: $date, displayedComponents: .date)
-                TextField("Betrag (€)", text: $amountText, prompt: Text("0,00"))
+
+                HStack {
+                    TextField("Betrag", text: $amountText, prompt: Text("0,00"))
+                    Picker("Währung", selection: $currency) {
+                        ForEach(Currency.catalog) { Text($0.code).tag($0) }
+                    }
+                    .labelsHidden().frame(width: 100)
+                }
+                if currency != .eur {
+                    TextField("Kurs (€ je 1 \(currency.code))", text: $rateText, prompt: Text("z. B. 0,9234"))
+                    if let preview = euroPreview {
+                        Text("≈ \(preview)").foregroundStyle(.secondary).font(.callout)
+                    }
+                }
+
                 TextField("Beschreibung", text: $note, prompt: Text("Optional, z. B. REWE Wocheneinkauf"))
                 TextField("Wer?", text: $person, prompt: Text("Optional, z. B. Anna"))
 
@@ -90,6 +108,16 @@ struct BookingEditor: View {
             suggest()
         }
         .onChange(of: note) { _, _ in suggest() }
+        .onChange(of: currency) { _, newValue in
+            // EUR braucht keinen Kurs. Bei Fremdwährung: vorhandenen Kurs stehen lassen,
+            // sonst den letzten bekannten (bzw. später automatisch ermittelten) vorschlagen.
+            if newValue == .eur {
+                rateText = ""
+            } else if rateText.trimmingCharacters(in: .whitespaces).isEmpty,
+                      let suggested = model.ledger.suggestedRate(for: newValue, date: CalendarDate(date)) {
+                rateText = ExchangeRate.format(suggested.ppm)
+            }
+        }
     }
 
     private func loadCategories() {
@@ -127,10 +155,24 @@ struct BookingEditor: View {
         }
     }
 
+    /// Live-Vorschau: Betrag × Kurs in Euro, solange beide Eingaben gültig sind.
+    private var euroPreview: String? {
+        guard currency != .eur,
+              let cents = try? Money.parse(amountText),
+              let rate = try? ExchangeRate.parse(rateText) else { return nil }
+        return Money.format(rate.euroCents(from: cents))
+    }
+
     private func save() {
         do {
+            var rate: ExchangeRate?
+            if currency != .eur {
+                let text = rateText.trimmingCharacters(in: .whitespaces)
+                if !text.isEmpty { rate = try ExchangeRate.parse(text) }   // fehlt der Kurs, meldet der Service den Fehler
+            }
             let draft = BookingDraft(id: booking?.id, date: CalendarDate(date), amountCents: try Money.parse(amountText),
-                                     kind: kind, categoryID: categoryID, description: note, person: person)
+                                     kind: kind, categoryID: categoryID, description: note, person: person,
+                                     currency: currency, rate: rate)
             try model.ledger.save(draft)
             model.didChange()
             onSaved(draft)
