@@ -7,6 +7,8 @@ Setzt die Repository-Protokolle aus HBCore mit SQLite um. Nutzt das System-SQLit
 | Datei | Aufgabe |
 |---|---|
 | `DatabaseManager.swift` | **Einziger Einstieg.** Öffnet, migriert, Backups, liefert die Repositories |
+| `DatabaseImporter.swift` | Import: eine andere Datei in die aktuelle Datenbank zusammenführen |
+| `DatabaseRelocation.swift` | Umzug: Datenbank in einen anderen Ordner bringen (ggf. mit Zusammenführung) |
 | `SQLiteDatabase.swift` | Dünner Wrapper um die C-Schnittstelle: `exec`, `run`, `query`, `transaction` |
 | `Migrations.swift` | Das Schema als nummerierte Schritte (v1…v5) und der Migrationsläufer |
 | `SQLiteLedgerRepository.swift` | Kategorien, Buchungen, Summen, Monatssummen |
@@ -22,6 +24,8 @@ try manager.backupNow() -> URL                            // Backup mit Zeitstem
 try manager.backup(to: url)                               // konsistente Kopie, auch im Betrieb
 try manager.autoBackupIfNeeded(keep: 14)                  // höchstens eins pro Tag
 try manager.integrityCheck() -> Bool
+try manager.importDatabase(from: url) -> DatabaseImportReport
+try manager.relocate(to: directory, deleteOriginals:)     // (DatabaseManager, Bericht)
 ```
 
 ## Was beim Öffnen automatisch passiert
@@ -30,6 +34,37 @@ try manager.integrityCheck() -> Bool
 2. Fehlende Migrationen werden in je einer Transaktion angewendet (ganz oder gar nicht).
 3. Wird eine **bereits benutzte** Datenbank geändert, entsteht vorher `backups/vor-update-….sqlite`.
 4. Schlägt ein Update fehl (z. B. kaputte Altdaten), bleibt die Datenbank unverändert und die App zeigt eine Fehlermeldung.
+
+## Import einer bestehenden Datenbank
+
+`importDatabase(from:)` führt eine gewählte Datei in einer Transaktion der aktuellen Datenbank zu:
+
+1. **Das Original wird nie geöffnet oder verändert:** zuerst Kopie in einen temporären Ordner
+   (inkl. WAL-Nebendateien), die Kopie wird migriert – so funktionieren auch Altversionen
+   (Schema 1/2, z. B. Python-Version 0.3) und alte Backups.
+2. Vor der Schreibaktion entsteht automatisch `backups/vor-import-….sqlite`.
+3. Kategorien werden über den Namen zugeordnet (exakt oder ignoriert die Groß-/Kleinschreibung)
+   und sonst neu angelegt; Buchungen kommen als neue Zeilen dazu (inkl. Papierkorb-Status und
+   Zeitstempel); Stichwort-Regeln und Budgets werden nur ergänzt, Vorhandenes bleibt.
+4. Dubletten: Buchungen, die in **allen** Feldern identisch sind (Datum, Betrag, Art, Kategorie,
+   Text, „Wer?“, Papierkorb), werden übersprungen – ein Mehrfach-Import ist ungefährlich.
+   (Feinerer Duplikatschutz per `source`/`external_id` ist in Docs/DATABASE.md geplant.)
+
+## Ändern des Datenorts
+
+`relocate(to:deleteOriginals:)` zieht die Datenbank in einen anderen Ordner:
+
+1. **Leerer Zielordner:** konsistente Kopie der Datenbank (inkl. Backups) dorthin, dann Öffnen +
+   Integritätsprüfung – erst danach gilt der neue Ort. Das Original bleibt liegen, außer
+   `deleteOriginals` ist true (dann werden Datei, WAL-/SHM-Nebendateien und Backup-Ordner entfernt).
+2. **Belegter Zielordner** (dort liegt schon `haushaltsbuch.sqlite`): die Zieldatenbank wird als
+   `backups/vor-umzug-….sqlite` gesichert und über `importDatabase(from:)` zusammengeführt;
+   die zusammengeführte Datenbank liegt danach am Ziel.
+3. Der gewählte Ordner wird in `UserDefaults` (`dataDirectory`) gespeichert. Vorrang bei
+   `defaultDirectory()`: Umgebungsvariable `HAUSHALTSBUCH_DATA_DIR` → gespeicherter Ordner →
+   Standardort in Application Support.
+
+Die App bekommt den geprüften `DatabaseManager` zurück und arbeitet nahtlos weiter (kein Neustart).
 
 ## Regeln
 

@@ -33,11 +33,13 @@ public final class DatabaseManager {
 
     // MARK: Standardort
 
-    /// ~/Library/Application Support/DigitalesHaushaltsbuch (per Umgebungsvariable HAUSHALTSBUCH_DATA_DIR änderbar).
+    /// ~/Library/Application Support/DigitalesHaushaltsbuch. Vorrang: Umgebungsvariable
+    /// HAUSHALTSBUCH_DATA_DIR, dann der per „Datenort ändern“ gespeicherte Ordner, sonst der Standardort.
     public static func defaultDirectory() -> URL {
         if let override = ProcessInfo.processInfo.environment["HAUSHALTSBUCH_DATA_DIR"], !override.isEmpty {
             return URL(fileURLWithPath: (override as NSString).expandingTildeInPath, isDirectory: true)
         }
+        if let saved = savedDirectory() { return saved }
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return support.appendingPathComponent("DigitalesHaushaltsbuch", isDirectory: true)
     }
@@ -63,7 +65,12 @@ public final class DatabaseManager {
 
     /// Konsistente Kopie der Datenbank (auch während die App läuft). Eine vorhandene Zieldatei wird ersetzt.
     public func backup(to url: URL) throws {
-        if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+        // Zieldatei und mögliche WAL-Nebendateien entfernen: bleiben verwaiste WAL-Inhalte
+        // zurück, würde SQLite beim Öffnen der Kopie versucht, sie wiederherzustellen.
+        for path in [url.path, url.path + "-wal", url.path + "-shm"]
+            where FileManager.default.fileExists(atPath: path) {
+            try FileManager.default.removeItem(atPath: path)
+        }
         let path = url.path.replacingOccurrences(of: "'", with: "''")
         try database.exec("VACUUM INTO '\(path)'")
     }
@@ -99,7 +106,8 @@ public final class DatabaseManager {
         try database.query("PRAGMA integrity_check") { $0.text(0) } == ["ok"]
     }
 
-    private static func stamp() -> String {
+    /// Zeitstempel für Backup-Dateinamen (auch für den Import verwendet).
+    static func stamp() -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd-HHmmss"

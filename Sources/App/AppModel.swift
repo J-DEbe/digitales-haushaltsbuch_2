@@ -7,15 +7,24 @@ import HBStore
 /// Ansichten laden ihre Daten neu, sobald sich `revision` ändert (siehe `.task(id: model.revision)`).
 @Observable
 final class AppModel {
-    let manager: DatabaseManager
-    let ledger: LedgerService
-    let budgets: BudgetService
+    private(set) var manager: DatabaseManager
+    private(set) var ledger: LedgerService
+    private(set) var budgets: BudgetService
     private(set) var revision = 0
 
     init(manager: DatabaseManager) {
         self.manager = manager
         self.ledger = LedgerService(repository: manager.ledger, rules: manager.rules)
         self.budgets = BudgetService(budgets: manager.budgets, ledger: manager.ledger)
+    }
+
+    /// Nach einem Umzug des Datenorts: auf den neuen `DatabaseManager` wechseln.
+    /// Alle Ansichten laden über `.task(id: model.revision)` automatisch neu.
+    func use(_ manager: DatabaseManager) {
+        self.manager = manager
+        self.ledger = LedgerService(repository: manager.ledger, rules: manager.rules)
+        self.budgets = BudgetService(budgets: manager.budgets, ledger: manager.ledger)
+        revision += 1
     }
 
     static func openDefault() throws -> AppModel {

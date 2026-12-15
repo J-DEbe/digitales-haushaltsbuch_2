@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Die Liste der Bereiche. Neuer Bereich = neuer Ordner in Features/ + ein `case` hier.
 enum AppSection: String, CaseIterable, Identifiable, Hashable {
-    case dashboard, bookings, categories, budgets, reports
+    case dashboard, bookings, categories, budgets, reports, help
 
     var id: String { rawValue }
 
@@ -13,6 +13,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .categories: return "Kategorien"
         case .budgets: return "Budgets"
         case .reports: return "Auswertungen"
+        case .help: return "Hilfe"
         }
     }
 
@@ -23,6 +24,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .categories: return "tag"
         case .budgets: return "chart.bar.xaxis"
         case .reports: return "tablecells"
+        case .help: return "questionmark.circle"
         }
     }
 
@@ -33,6 +35,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .categories: CategoriesView()
         case .budgets: BudgetsView()
         case .reports: ReportsView()
+        case .help: HelpView()
         }
     }
 }

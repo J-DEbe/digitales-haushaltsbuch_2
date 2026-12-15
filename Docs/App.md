@@ -12,11 +12,12 @@ Sources/App/
 │   ├── ContentView.swift    Seitenleiste + `AppSection` (die Liste aller Bereiche)
 │   └── Components.swift     MetricCard, MoneyText, PromptSheet, .errorAlert(_)
 └── Features/                ein Ordner je Bereich
-    ├── Dashboard/   Übersicht (Monat/Jahr, Backup-Knopf)
+    ├── Dashboard/   Übersicht (Monat/Jahr)
     ├── Bookings/    Buchungen + Editor + Papierkorb
     ├── Categories/  Kategorien + Stichwort-Regeln
     ├── Budgets/     Monats- und Jahresansicht + Editor
-    └── Reports/     Jahresübersicht
+    ├── Reports/     Jahresübersicht
+    └── Help/        Hilfe: Datenort (+ „Datenort ändern“), Sicherungen, Datenbank-Import, App-Info
 ```
 
 ## Wie Daten fließen
