@@ -51,10 +51,11 @@ final class LedgerTests: StoreTestCase {
         let food = try category("Lebensmittel", .expense)
         let id = try add("2026-12-01", 100, .expense, food, "alt")
         try ledger.save(BookingDraft(id: id, date: CalendarDate(iso: "2026-12-02")!, amountCents: 250,
-                                     kind: .expense, categoryID: food.id, description: " neu "))
+                                     kind: .expense, categoryID: food.id, description: " neu ", person: " Anna "))
         let booking = try XCTUnwrap(try ledger.bookings().first)
         XCTAssertEqual(booking.amountCents, 250)
         XCTAssertEqual(booking.description, "neu")
+        XCTAssertEqual(booking.person, "Anna")
         XCTAssertEqual(booking.date.iso, "2026-12-02")
 
         try ledger.moveToTrash(id: id)
@@ -63,6 +64,22 @@ final class LedgerTests: StoreTestCase {
         XCTAssertEqual(try ledger.totals(year: 2026).expense, 0, "Papierkorb zählt nicht in Statistiken")
         try ledger.restoreFromTrash(id: id)
         XCTAssertEqual(try ledger.totals(year: 2026).expense, 250)
+    }
+
+    func testPersonIsOptionalAndFeedsSuggestions() throws {
+        let food = try category("Lebensmittel", .expense)
+        // Ohne „Wer?“ bleibt das Feld leer.
+        let anonymous = try add("2026-12-01", 100, .expense, food, "REWE")
+        XCTAssertEqual(try ledger.bookings().first { $0.id == anonymous }?.person, "")
+
+        // Vorschläge: geleert und abgeschnitten, häufigste zuerst, Papierkorb zählt nicht mit.
+        try add("2026-12-02", 200, .expense, food, "REWE", person: " Anna ")
+        try add("2026-12-03", 300, .expense, food, "Tanken", person: "Anna")
+        let ben = try add("2026-12-04", 400, .expense, food, "Miete", person: "Ben")
+        XCTAssertEqual(try ledger.bookings().first?.person, "Ben")
+        XCTAssertEqual(try ledger.knownPersons(), ["Anna", "Ben"])
+        try ledger.moveToTrash(id: ben)
+        XCTAssertEqual(try ledger.knownPersons(), ["Anna"], "Papierkorb und Leere schlagen keine Vorschläge vor")
     }
 
     func testArchivedCategoryKeepsHistoryAndCanBeKeptWhenEditing() throws {

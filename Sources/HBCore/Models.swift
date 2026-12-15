@@ -33,9 +33,11 @@ public struct Booking: Identifiable, Hashable, Sendable {
     public let categoryID: Int64
     public let categoryName: String
     public let description: String
+    /// Wer hat die Buchung getätigt (Name oder generische Angabe); leer, wenn nicht angegeben.
+    public let person: String
 
     public init(id: Int64, date: CalendarDate, amountCents: Int, kind: Kind,
-                categoryID: Int64, categoryName: String, description: String) {
+                categoryID: Int64, categoryName: String, description: String, person: String = "") {
         self.id = id
         self.date = date
         self.amountCents = amountCents
@@ -43,6 +45,7 @@ public struct Booking: Identifiable, Hashable, Sendable {
         self.categoryID = categoryID
         self.categoryName = categoryName
         self.description = description
+        self.person = person
     }
 }
 
@@ -54,15 +57,17 @@ public struct BookingDraft: Sendable {
     public var kind: Kind
     public var categoryID: Int64
     public var description: String
+    public var person: String
 
     public init(id: Int64? = nil, date: CalendarDate, amountCents: Int, kind: Kind,
-                categoryID: Int64, description: String = "") {
+                categoryID: Int64, description: String = "", person: String = "") {
         self.id = id
         self.date = date
         self.amountCents = amountCents
         self.kind = kind
         self.categoryID = categoryID
         self.description = description
+        self.person = person
     }
 }
 

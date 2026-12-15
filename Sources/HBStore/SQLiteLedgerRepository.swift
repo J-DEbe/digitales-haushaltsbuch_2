@@ -44,13 +44,14 @@ final class SQLiteLedgerRepository: LedgerRepository {
         }
         return Booking(id: row.int(0), date: date, amountCents: Int(row.int(2)),
                        kind: Kind(rawValue: row.text(3)) ?? .expense,
-                       categoryID: row.int(4), categoryName: row.text(5), description: row.text(6))
+                       categoryID: row.int(4), categoryName: row.text(5), description: row.text(6),
+                       person: row.text(7))
     }
 
     func bookings(in range: DateRange?, kind: Kind?) throws -> [Booking] {
         let range = range ?? .all
         return try db.query("""
-            SELECT t.id, t.date, t.amount_cents, t.type, t.category_id, c.name, t.description
+            SELECT t.id, t.date, t.amount_cents, t.type, t.category_id, c.name, t.description, t.person
             FROM transactions t JOIN categories c ON c.id = t.category_id
             WHERE t.deleted_at IS NULL AND t.date >= ? AND t.date < ? AND t.type = COALESCE(?, t.type)
             ORDER BY t.date DESC, t.id DESC
@@ -59,7 +60,7 @@ final class SQLiteLedgerRepository: LedgerRepository {
 
     func trashedBookings() throws -> [Booking] {
         try db.query("""
-            SELECT t.id, t.date, t.amount_cents, t.type, t.category_id, c.name, t.description
+            SELECT t.id, t.date, t.amount_cents, t.type, t.category_id, c.name, t.description, t.person
             FROM transactions t JOIN categories c ON c.id = t.category_id
             WHERE t.deleted_at IS NOT NULL
             ORDER BY t.deleted_at DESC, t.id DESC
@@ -68,7 +69,7 @@ final class SQLiteLedgerRepository: LedgerRepository {
 
     func booking(id: Int64) throws -> Booking? {
         try db.query("""
-            SELECT t.id, t.date, t.amount_cents, t.type, t.category_id, c.name, t.description
+            SELECT t.id, t.date, t.amount_cents, t.type, t.category_id, c.name, t.description, t.person
             FROM transactions t JOIN categories c ON c.id = t.category_id
             WHERE t.id = ?
             """, [id], Self.booking(from:)).first
@@ -77,9 +78,9 @@ final class SQLiteLedgerRepository: LedgerRepository {
     func insertBooking(_ draft: BookingDraft) throws -> Int64 {
         let now = Self.timestamp()
         try db.run("""
-            INSERT INTO transactions(date, amount_cents, type, category_id, description, created_at, updated_at)
-            VALUES(?, ?, ?, ?, ?, ?, ?)
-            """, [draft.date.iso, draft.amountCents, draft.kind.rawValue, draft.categoryID, draft.description, now, now])
+            INSERT INTO transactions(date, amount_cents, type, category_id, description, person, created_at, updated_at)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+            """, [draft.date.iso, draft.amountCents, draft.kind.rawValue, draft.categoryID, draft.description, draft.person, now, now])
         return db.lastInsertRowID
     }
 
@@ -87,9 +88,9 @@ final class SQLiteLedgerRepository: LedgerRepository {
         guard let id = draft.id else { throw LedgerError.invalid("Buchung hat keine ID.") }
         let changed = try db.run("""
             UPDATE transactions
-            SET date = ?, amount_cents = ?, type = ?, category_id = ?, description = ?, updated_at = ?
+            SET date = ?, amount_cents = ?, type = ?, category_id = ?, description = ?, person = ?, updated_at = ?
             WHERE id = ?
-            """, [draft.date.iso, draft.amountCents, draft.kind.rawValue, draft.categoryID, draft.description, Self.timestamp(), id])
+            """, [draft.date.iso, draft.amountCents, draft.kind.rawValue, draft.categoryID, draft.description, draft.person, Self.timestamp(), id])
         if changed == 0 { throw LedgerError.invalid("Buchung nicht gefunden.") }
     }
 
@@ -133,5 +134,14 @@ final class SQLiteLedgerRepository: LedgerRepository {
             MonthlySum(categoryID: row.int(0), kind: Kind(rawValue: row.text(1)) ?? .expense,
                        month: Int(row.int(2)), cents: Int(row.int(3)))
         }
+    }
+
+    func knownPersons() throws -> [String] {
+        try db.query("""
+            SELECT person FROM transactions
+            WHERE deleted_at IS NULL AND person <> ''
+            GROUP BY person
+            ORDER BY COUNT(*) DESC, person COLLATE NOCASE
+            """, []) { $0.text(0) }
     }
 }

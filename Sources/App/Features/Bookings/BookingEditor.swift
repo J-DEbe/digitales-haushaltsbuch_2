@@ -16,9 +16,11 @@ struct BookingEditor: View {
     @State private var date: Date
     @State private var amountText: String
     @State private var note: String
+    @State private var person: String
     @State private var categoryID: Int64
     @State private var categoryTouched: Bool
     @State private var categories: [BookingCategory] = []
+    @State private var knownPersons: [String] = []
     @State private var errorMessage: String?
 
     init(booking: Booking?, onSaved: @escaping (BookingDraft) -> Void) {
@@ -28,6 +30,7 @@ struct BookingEditor: View {
         _date = State(initialValue: booking?.date.date ?? Date())
         _amountText = State(initialValue: booking.map { Money.format($0.amountCents, symbol: false) } ?? "")
         _note = State(initialValue: booking?.description ?? "")
+        _person = State(initialValue: booking?.person ?? "")
         _categoryID = State(initialValue: booking?.categoryID ?? 0)
         _categoryTouched = State(initialValue: booking != nil)
     }
@@ -43,6 +46,20 @@ struct BookingEditor: View {
                 DatePicker("Datum", selection: $date, displayedComponents: .date)
                 TextField("Betrag (€)", text: $amountText, prompt: Text("0,00"))
                 TextField("Beschreibung", text: $note, prompt: Text("Optional, z. B. REWE Wocheneinkauf"))
+                TextField("Wer?", text: $person, prompt: Text("Optional, z. B. Anna"))
+
+                if !personSuggestions.isEmpty {
+                    // Bereits verwendete Namen als Vorschläge – Tippen verfeinert die Liste.
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(personSuggestions, id: \.self) { name in
+                                Button(name) { person = name }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                            }
+                        }
+                    }
+                }
 
                 Picker("Kategorie", selection: Binding(
                     get: { categoryID },
@@ -66,7 +83,7 @@ struct BookingEditor: View {
             .padding(20)
         }
         .frame(width: 440)
-        .onAppear { loadCategories() }
+        .onAppear { loadCategories(); loadKnownPersons() }
         .onChange(of: kind) { _, _ in
             categoryTouched = false
             loadCategories()
@@ -88,6 +105,20 @@ struct BookingEditor: View {
         }
     }
 
+    private func loadKnownPersons() {
+        knownPersons = (try? model.ledger.knownPersons()) ?? []
+    }
+
+    /// Ohne Eingabe: die gebräuchlichsten Namen. Mit Eingabe: nur noch die, die damit anfangen.
+    private var personSuggestions: [String] {
+        let typed = person.trimmingCharacters(in: .whitespaces).lowercased()
+        return knownPersons
+            .filter { typed.isEmpty || $0.lowercased().hasPrefix(typed) }
+            .filter { $0.caseInsensitiveCompare(person) != .orderedSame }
+            .prefix(6)
+            .map { $0 }
+    }
+
     private func suggest() {
         guard !categoryTouched else { return }
         if let suggestion = try? model.ledger.suggestCategory(description: note, kind: kind),
@@ -99,7 +130,7 @@ struct BookingEditor: View {
     private func save() {
         do {
             let draft = BookingDraft(id: booking?.id, date: CalendarDate(date), amountCents: try Money.parse(amountText),
-                                     kind: kind, categoryID: categoryID, description: note)
+                                     kind: kind, categoryID: categoryID, description: note, person: person)
             try model.ledger.save(draft)
             model.didChange()
             onSaved(draft)

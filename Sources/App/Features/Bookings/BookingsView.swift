@@ -29,6 +29,8 @@ struct BookingsView: View {
                 TableColumn("Art") { booking in Text(booking.kind.label) }
                     .width(min: 70, ideal: 80, max: 100)
                 TableColumn("Kategorie") { booking in Text(booking.categoryName) }
+                TableColumn("Wer?") { booking in Text(booking.person) }
+                    .width(min: 70, ideal: 100, max: 150)
                 TableColumn("Beschreibung") { booking in Text(booking.description) }
                 TableColumn("Betrag") { booking in MoneyText(cents: booking.amountCents) }
                     .width(min: 100, ideal: 120, max: 160)

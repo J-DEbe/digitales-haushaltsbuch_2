@@ -23,6 +23,9 @@ public protocol LedgerRepository {
     func years() throws -> [Int]
     func totals(in range: DateRange?) throws -> Totals
     func monthlySums(year: Int) throws -> [MonthlySum]
+
+    /// Bereits verwendete Personen („Wer?“-Vorschläge), am häufigsten zuerst.
+    func knownPersons() throws -> [String]
 }
 
 public protocol RuleRepository {

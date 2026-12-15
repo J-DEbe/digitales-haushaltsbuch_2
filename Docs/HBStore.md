@@ -8,7 +8,7 @@ Setzt die Repository-Protokolle aus HBCore mit SQLite um. Nutzt das System-SQLit
 |---|---|
 | `DatabaseManager.swift` | **Einziger Einstieg.** Öffnet, migriert, Backups, liefert die Repositories |
 | `SQLiteDatabase.swift` | Dünner Wrapper um die C-Schnittstelle: `exec`, `run`, `query`, `transaction` |
-| `Migrations.swift` | Das Schema als nummerierte Schritte (v1…v4) und der Migrationsläufer |
+| `Migrations.swift` | Das Schema als nummerierte Schritte (v1…v5) und der Migrationsläufer |
 | `SQLiteLedgerRepository.swift` | Kategorien, Buchungen, Summen, Monatssummen |
 | `SQLiteRuleRepository.swift` | Stichwort-Regeln |
 | `SQLiteBudgetRepository.swift` | Budgets |

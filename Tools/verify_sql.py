@@ -74,7 +74,7 @@ def rejected(conn, sql, args=()):
 print("Frische Datenbank")
 conn = open_db()
 migrate(conn)
-check("alle 4 Migrationen angewendet", [r[0] for r in conn.execute("SELECT version FROM schema_migrations ORDER BY 1")] == [1, 2, 3, 4])
+check("alle 5 Migrationen angewendet", [r[0] for r in conn.execute("SELECT version FROM schema_migrations ORDER BY 1")] == [1, 2, 3, 4, 5])
 check("13 Standardkategorien", conn.execute("SELECT COUNT(*) FROM categories").fetchone()[0] == 13)
 check("22 Standardregeln", conn.execute("SELECT COUNT(*) FROM category_rules").fetchone()[0] == 22)
 migrate(conn)

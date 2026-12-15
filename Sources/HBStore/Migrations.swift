@@ -19,6 +19,7 @@ enum Migrations {
         Migration(version: 2, name: "Kategorisierungsregeln", sql: v2),
         Migration(version: 3, name: "Gehärtetes Buchungsschema, Papierkorb, View v_effective", sql: v3),
         Migration(version: 4, name: "Budgets", sql: v4),
+        Migration(version: 5, name: "Person je Buchung („Wer?“)", sql: v5),
     ]
 
     static let v1 = """
@@ -136,6 +137,11 @@ enum Migrations {
         WHERE EXISTS (SELECT 1 FROM transactions WHERE category_id = OLD.id)
            OR EXISTS (SELECT 1 FROM budgets WHERE category_id = OLD.id);
     END;
+    """
+
+    /// Wer hat die Ausgabe getätigt? Optionales Freitext-Feld; alter Daten bleibt leer ('').
+    static let v5 = """
+    ALTER TABLE transactions ADD COLUMN person TEXT NOT NULL DEFAULT '';
     """
 }
 

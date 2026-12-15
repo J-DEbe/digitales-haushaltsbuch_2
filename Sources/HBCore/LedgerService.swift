@@ -88,6 +88,7 @@ public final class LedgerService {
         }
         var clean = draft
         clean.description = draft.description.trimmingCharacters(in: .whitespacesAndNewlines)
+        clean.person = draft.person.trimmingCharacters(in: .whitespacesAndNewlines)
         if let id = clean.id {
             try repository.updateBooking(clean)
             return id
@@ -98,6 +99,9 @@ public final class LedgerService {
     /// Löschen = in den Papierkorb legen. Wiederherstellbar.
     public func moveToTrash(id: Int64) throws { try repository.moveToTrash(id: id) }
     public func restoreFromTrash(id: Int64) throws { try repository.restoreFromTrash(id: id) }
+
+    /// Bereits verwendete Namen aus „Wer?“ – für Vorschläge im Buchungs-Dialog.
+    public func knownPersons() throws -> [String] { try repository.knownPersons() }
 
     // MARK: Statistik
 

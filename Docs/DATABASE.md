@@ -8,7 +8,7 @@ Wer von außen Daten liest oder schreibt, hält sich an dieses Dokument.
 | Tabelle | Inhalt |
 |---|---|
 | `categories` | `id`, `name`, `type` (`income`/`expense`), `is_active`; eindeutig je (`name`,`type`) |
-| `transactions` | `id`, `date` (`YYYY-MM-DD`), `amount_cents` (> 0), `type`, `category_id`, `description`, `created_at`, `updated_at`, `deleted_at` (Papierkorb) |
+| `transactions` | `id`, `date` (`YYYY-MM-DD`), `amount_cents` (> 0), `type`, `category_id`, `description`, `person` („Wer?“, optional, Standard `''`), `created_at`, `updated_at`, `deleted_at` (Papierkorb) |
 | `category_rules` | Stichwort → Kategorie für die automatische Zuordnung |
 | `budgets` | je (`category_id`, `year`, `month`) ein Betrag in Cent (≥ 0) |
 | `settings`, `schema_migrations` | Einstellungen, Versionsstand des Schemas |
@@ -53,6 +53,8 @@ und die View `v_effective` zieht die verknüpften Beträge ab. Weil alle Statist
 Im Prototyp erprobt: Gesamtsaldo bleibt unverändert, nur die Aufteilung Einnahmen/Ausgaben wird bereinigt.
 
 **Duplikatschutz für Importe:** Spalten `source` und `external_id` mit eindeutigem Index, optional `import_batch_id` zum Zurücknehmen eines Imports.
+
+**Auswertung pro Person:** Die Spalte `person` („Wer?“) liegt seit Migration 5 in `transactions`; ein Bericht „Ausgaben je Person“ braucht dann nur noch Abfrage- und Anzeige-Code.
 
 **Konten:** Tabelle `accounts` und nullable Spalte `account_id` in `transactions`.
 
