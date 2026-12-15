@@ -8,6 +8,9 @@ struct HaushaltsbuchApp: App {
     init() {
         // Nötig, wenn die App über `swift run` statt als .app-Paket gestartet wird.
         NSApplication.shared.setActivationPolicy(.regular)
+        // Sparkle-Updater früh starten, damit die Hintergrund-Prüfung läuft
+        // (nur in der .app; über `swift run` fehlt die Info.plist).
+        UpdateChecking.startIfNeeded()
         startup = Result { try AppModel.openDefault() }
     }
 
@@ -21,6 +24,15 @@ struct HaushaltsbuchApp: App {
             }
         }
         .defaultSize(width: 1100, height: 720)
+        .commands {
+            if UpdateChecking.isAvailable {
+                CommandGroup(after: .appInfo) {
+                    Button("Nach Updates suchen …") {
+                        UpdateChecking.checkForUpdates()
+                    }
+                }
+            }
+        }
     }
 }
 

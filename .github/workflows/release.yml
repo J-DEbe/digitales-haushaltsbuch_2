@@ -1,0 +1,139 @@
+name: Release
+
+# Release bei Push eines Tags "v*":
+#   Tests -> App bauen -> Appcast signing -> GitHub Release -> GitHub Pages.
+# Die Tag-Version muss zur Datei VERSION passen (Sicherheitsnetz).
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: macos-14
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Tag-Version passt zur VERSION-Datei
+        run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          file_version="$(cat VERSION)"
+          if [ "$tag_version" != "$file_version" ]; then
+            echo "Tag $GITHUB_REF_NAME passt nicht zur VERSION-Datei (inhalt: $file_version)." >&2
+            exit 1
+          fi
+
+      - name: Tests
+        run: swift test
+
+      - name: App bauen (Zip liegt in dist/)
+        run: scripts/make-app.sh
+
+      - name: Appcast erzeugen und signieren
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          version="$(cat VERSION)"
+          zip_name="Digitales-Haushaltsbuch-${version}"
+          archives="archives"
+          mkdir -p "$archives"
+
+          # Alle bisherigen Release-Zips holen (Feed-Historie + Delta-Updates).
+          # Öffentliche Releases, daher einfach per curl.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq '.[].assets[].browser_download_url' \
+            | { grep -i '\.zip$' || true; } \
+            | while IFS= read -r url; do
+                curl -sSL --fail -o "$archives/$(basename "$url")" "$url"
+              done
+
+          # Neues Zip und Release-Notes (Markdown mit gleichem Basisnamen
+          # wie das Zip wird von generate_appcast automatisch übernommen).
+          cp "dist/${zip_name}.zip" "$archives/"
+          prev_tag="$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)"
+          if [ -n "$prev_tag" ]; then
+            range="$prev_tag..HEAD"
+          else
+            range="HEAD"
+          fi
+          {
+            echo "Änderungen in $GITHUB_REF_NAME:"
+            echo
+            git log --pretty=format='- %s' $range
+            echo
+          } > "$archives/${zip_name}.md"
+
+          # Snapshot der Dateien vor der Generierung (danach finden sich
+          # so die neu erzeugten Delta-Dateien).
+          ls "$archives" | sort > /tmp/archives-before.txt
+
+          # Appcast erzeugen/aktualisieren und signieren. Der private
+          # Schlüssel kommt per stdin aus dem GitHub-Secret.
+          echo "$SPARKLE_ED_PRIVATE_KEY" \
+            | .build/artifacts/sparkle/Sparkle/bin/generate_appcast \
+                --ed-key-file - \
+                --embed-release-notes \
+                --download-url-prefix "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/" \
+                "$archives"
+
+          # Neu erzeugte Delta-Dateien merken (müssen ins Release, da der
+          # Appcast darauf verweist).
+          ls "$archives" | sort > /tmp/archives-after.txt
+          comm -13 /tmp/archives-before.txt /tmp/archives-after.txt \
+            | grep -i '\.delta$' > /tmp/new-deltas.txt || true
+
+      - name: GitHub Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(cat VERSION)"
+          zip_name="Digitales-Haushaltsbuch-${version}"
+          gh release create "$GITHUB_REF_NAME" "dist/${zip_name}.zip" \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file "archives/${zip_name}.md"
+          if [ -s /tmp/new-deltas.txt ]; then
+            while IFS= read -r delta; do
+              gh release upload "$GITHUB_REF_NAME" "archives/$delta" --clobber
+            done < /tmp/new-deltas.txt
+          fi
+
+      - name: Appcast als Artifact für Pages
+        uses: actions/upload-artifact@v4
+        with:
+          name: appcast
+          path: archives/appcast.xml
+
+  deploy-pages:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+      actions: read
+      contents: read
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Appcast herunterladen
+        uses: actions/download-artifact@v4
+        with:
+          name: appcast
+          path: site
+      - name: Pages bereitstellen
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4
