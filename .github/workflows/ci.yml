@@ -1,19 +1,20 @@
 name: CI
 
-# Tests bei jedem Push auf main und bei Pull Requesten.
-# Releases laufen separat über release.yml (Trigger: Tags "v*").
+# Tests bei jedem Push auf main. Releases laufen separat über release.yml
+# (Trigger: Tags "v*"). Läuft auf dem eigenen Mac (self-hosted Runner);
+# daher kein pull_request-Trigger: fremde PRs dürfen keinen Code auf diesem
+# Rechner ausführen.
 
 on:
   push:
     branches: [main]
-  pull_request:
 
 permissions:
   contents: read
 
 jobs:
   test:
-    runs-on: macos-26
+    runs-on: [self-hosted, macOS, ARM64]
     steps:
       - uses: actions/checkout@v4
       - name: Tests

@@ -3,6 +3,10 @@ name: Release
 # Release bei Push eines Tags "v*":
 #   Tests -> App bauen -> Appcast signing -> GitHub Release -> GitHub Pages.
 # Die Tag-Version muss zur Datei VERSION passen (Sicherheitsnetz).
+#
+# Der Release-Job läuft auf dem eigenen Mac (self-hosted Runner, Label
+# "self-hosted, macOS, ARM64") — hosted macOS arm64 Runner sind seit Ende
+# 2026 globally überlastet. Der Pages-Job bleibt bei ubuntu-latest.
 
 on:
   push:
@@ -13,7 +17,7 @@ permissions:
 
 jobs:
   release:
-    runs-on: macos-26
+    runs-on: [self-hosted, macOS, ARM64]
     permissions:
       contents: write
       actions: write
