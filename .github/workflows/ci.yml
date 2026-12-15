@@ -1,7 +1,7 @@
 name: CI
 
 # Tests bei jedem Push auf main. Releases laufen separat über release.yml
-# (Trigger: Tags "v*"). Läuft auf dem eigenen Mac (self-hosted Runner);
+# (Trigger: Tags "v*"). Läuft auf dem Mac des Entwicklers (self-hosted Runner);
 # daher kein pull_request-Trigger: fremde PRs dürfen keinen Code auf diesem
 # Rechner ausführen.
 

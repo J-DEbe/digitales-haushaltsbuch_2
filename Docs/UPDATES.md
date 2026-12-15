@@ -1,11 +1,13 @@
 # Updates
 
-Die App aktualisiert sich selbst (Sparkle). Diese Datei beschreibt den Ablauf —
-einmal für die einmalige Einrichtung (Nutzerin), einmal für die Wartung (neue Releases erstellen).
+Die App aktualisiert sich selbst (Sparkle). Diese Datei ist für den Entwickler:
+Releases bauen, Updates absichern, Fehler suchen. Die Anleitung für den Nutzer
+(Einmalige Installation, Update-Verhalten) steht in [INSTALLATION.md](INSTALLATION.md).
 
-## Für die Nutzerin (Einmalige Einrichtung)
+## Für den Nutzer (Einmalige Einrichtung)
 
-Im Terminal **eine Zeile** einfügen und Enter drücken:
+Dem Nutzer wird **eine Zeile** mitgegeben (komplette Anleitung für den Nutzer:
+[INSTALLATION.md](INSTALLATION.md)):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/J-DEbe/digitales-haushaltsbuch_2/main/scripts/install-latest.sh | bash
@@ -24,16 +26,16 @@ Per `curl` geladene Dateien sind davon nicht betroffen.
 
 - Die App prüft im Hintergrund **alle 24 Stunden**, ob es eine neue Version gibt.
 - Findet sie eine, erscheint ein Fenster mit der Änderungshistorie —
-  **„Installieren"** klicken, die App startet danach neu.
+  **„Installieren“** klicken, die App startet danach neu.
 - Die Datenbank (`~/Library/Application Support/DigitalesHaushaltsbuch/`) bleibt
   bei jedem Update unberührt (dazu Backups im Ordner `backups/` daneben).
-- Jederzeit möglich: Menü „Digitales Haushaltsbuch ▸ Nach Updates suchen …".
+- Jederzeit möglich: Menü „Digitales Haushaltsbuch ▸ Nach Updates suchen …“.
 - Falls einmal etwas schiefgeht: dieselbe eine Zeile von oben erneut ausführen —
   sie ersetzt die App, ohne die Daten anzutasten.
-- Beim ersten Update kann macOS einmalig nach „App-Verwaltung"-Zugriff fragen —
+- Beim ersten Update kann macOS einmalig nach „App-Verwaltung“-Zugriff fragen —
   mit **Erlauben** bestätigen.
 
-## Für die Wartung: ein Release bauen
+## Für den Entwickler: ein Release bauen
 
 1. `VERSION` auf die neue Version setzen (Format `MAJOR.MINOR.PATCH`).
 2. Alles committen und pushen.
@@ -45,17 +47,17 @@ Per `curl` geladene Dateien sind davon nicht betroffen.
    git push origin main v1.1.0
    ```
 
-4. Der Workflow „Release" erledigt den Rest: Tests → App bauen → Appcast
+4. Der Workflow „Release“ erledigt den Rest: Tests → App bauen → Appcast
    erzeugen und signieren → GitHub-Release anlegen (inkl. Delta-Dateien) →
    Appcast über GitHub Pages veröffentlichen.
 
 ### Voraussetzungen
 
 - **Self-hosted Runner** (`~/actions-runner`, Labels `self-hosted, macOS, ARM64`):
-  der Build läuft auf dem eigenen Mac, nicht bei GitHub. Hosted macOS-arm64-Runner
+  der Build läuft auf dem Mac des Entwicklers, nicht bei GitHub. Hosted macOS-arm64-Runner
   sind seit Ende 2026 global überlastet (Jobs werden nach 15 Minuten ohne Runner
-  abgebrochen). Der Runner braucht: **Mac an und angemeldet**. Kein Lid schließen
-  während eines Releases.
+  abgebrochen). Der Runner braucht: **den Mac des Entwicklers an und
+  angemeldet**. Kein Lid schließen während eines Releases.
 - **GitHub-Secret `SPARKLE_ED_PRIVATE_KEY`**: der private Ed25519-Schlüssel.
   Der öffentliche Schlüssel ist in `scripts/make-app.sh` hinterlegt und landet als
   `SUPublicEDKey` in der Info.plist der App.
@@ -95,7 +97,7 @@ Per `curl` geladene Dateien sind davon nicht betroffen.
 
 - **Update erscheint nicht:** Prüfen mit `defaults read local.haushaltsbuch SULastCheckTime`.
   Erzwingen: `defaults delete local.haushaltsbuch SULastCheckTime`, App neu starten.
-  Oder Menü „Nach Updates suchen …".
+  Oder Menü „Nach Updates suchen …“.
 - **Appcast prüfen:** `curl -fsSL https://j-debe.github.io/digitales-haushaltsbuch_2/appcast.xml`
   — jeder Eintrag muss `<sparkle:edSignature>` enthalten.
 - **Delta-Updates:** Der Feed verweist auf `.delta`-Dateien (kleinere Downloads);

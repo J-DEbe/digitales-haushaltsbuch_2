@@ -8,7 +8,7 @@
 # Quarantäne-Attribut -> Gatekeeper-Frage beim ersten Start. Mit curl
 # heruntergeladene Dateien sind davon nicht betroffen: kein Prompt nötig.
 #
-# Aufruf (z. B. einmalig auf dem eigenen Mac, Datei danach der Nutzerin geben):
+# Aufruf (einmalig auf dem Mac des Nutzers; Anleitung: Docs/INSTALLATION.md):
 #   bash scripts/install-latest.sh
 set -euo pipefail
 
