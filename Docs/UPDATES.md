@@ -5,10 +5,16 @@ einmal für die einmalige Einrichtung (Nutzerin), einmal für die Wartung (neue 
 
 ## Für die Nutzerin (Einmalige Einrichtung)
 
-`scripts/install-latest.sh` ausführen (Datei vom Partner kopieren, dann im Terminal
-`bash install-latest.sh`). Das Skript lädt die neueste Version aus den GitHub-Releases
-und legt sie unter `/Applications/Digitales Haushaltsbuch.app` ab. **Danach ist nichts
- weiter zu tun.**
+Im Terminal **eine Zeile** einfügen und Enter drücken:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/J-DEbe/digitales-haushaltsbuch_2/main/scripts/install-latest.sh | bash
+```
+
+Das Skript lädt die neueste Version aus den GitHub-Releases und legt sie unter
+`/Applications/Digitales Haushaltsbuch.app` ab. **Danach ist nichts weiter zu tun.**
+(Alternative: die Datei `scripts/install-latest.sh` aus dem Repo kopieren und
+`bash install-latest.sh` ausführen.)
 
 Warum per Skript und nicht als Browser-Download? Browser-Dateien bekommen das
 Quarantäne-Attribut, dann fragt Gatekeeper beim ersten Start unhöflich nach.
@@ -22,8 +28,8 @@ Per `curl` geladene Dateien sind davon nicht betroffen.
 - Die Datenbank (`~/Library/Application Support/DigitalesHaushaltsbuch/`) bleibt
   bei jedem Update unberührt (dazu Backups im Ordner `backups/` daneben).
 - Jederzeit möglich: Menü „Digitales Haushaltsbuch ▸ Nach Updates suchen …".
-- Falls einmal etwas schiefgeht: dasselbe Installationsskript erneut ausführen —
-  es ersetzt die App, ohne die Daten anzutasten.
+- Falls einmal etwas schiefgeht: dieselbe eine Zeile von oben erneut ausführen —
+  sie ersetzt die App, ohne die Daten anzutasten.
 - Beim ersten Update kann macOS einmalig nach „App-Verwaltung"-Zugriff fragen —
   mit **Erlauben** bestätigen.
 

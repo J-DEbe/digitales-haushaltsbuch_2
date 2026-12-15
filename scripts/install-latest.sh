@@ -54,4 +54,7 @@ rm -rf "$DEST"
 ditto "$tmp/$APP_NAME.app" "$DEST"
 
 echo "Fertig: $DEST ($tag)"
-echo "Die App findet man im Launchpad unter „$APP_NAME“."
+# ${APP_NAME} in geschweiften Klammern: ohne die Klammern würde macOS-Bash
+# das direkt folgende Steuerzeichen (U+201C) als Teil des Variablennamens
+# werten -> "unbound variable" unter set -u.
+echo "Die App findet man im Launchpad unter „${APP_NAME}“."
