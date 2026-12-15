@@ -40,7 +40,7 @@ Abhängigkeiten zeigen nur nach unten. HBCore kennt weder SQLite noch SwiftUI.
 5. **Neue Ansicht = neuer Ordner in `App/Features/`** plus ein `case` in `AppSection`.
 6. **Jede neue Fachregel bekommt einen Test**, zuerst in HBCore, wenn sie ohne Datenbank prüfbar ist.
 7. **Löschen heißt Papierkorb, Kategorien werden nur deaktiviert.** Echtes Löschen gibt es nicht.
-8. **Keine Abhängigkeiten ohne guten Grund.** Aktuell: keine. Import/Export-Werkzeuge kommen später als eigene Bausteine (siehe Docs/DATABASE.md, „Daten von anderen Tools“).
+8. **Keine Abhängigkeiten ohne guten Grund.** Bisher eine Ausnahme: **Sparkle** für automatische Updates. Der gute Grund: die App soll sich ohne Terminal und ohne Entwicklerkonto selbst aktualisieren lassen (Details: [Docs/UPDATES.md](Docs/UPDATES.md)). Import/Export-Werkzeuge kommen später als eigene Bausteine (siehe Docs/DATABASE.md, „Daten von anderen Tools").
 
 ## Daten
 
@@ -53,6 +53,13 @@ Ordner bringen – die App läuft nahtlos weiter. Liegt dort schon eine Datenban
 (ein Backup, die Datenbank eines anderen Macs, die alte `household.db`) in die aktuelle Datenbank
 zusammengeführt. Das Original bleibt unverändert (alt ist erlaubt – es wird nur die Kopie aktualisiert),
 gleiche Buchungen werden übersprungen, vorher entsteht ein Backup.
+
+## Updates
+
+Die App sucht alle 24 Stunden im Hintergrund nach neuen Versionen und fragt dann zum Installieren
+(Menü „Digitales Haushaltsbuch ▸ Nach Updates suchen …" prüft jederzeit sofort).
+Ersteinrichtung auf einem neuen Mac: einmalig `scripts/install-latest.sh` ausführen.
+Ablauf, Wartung und Fehlerbehebung: [Docs/UPDATES.md](Docs/UPDATES.md)
 
 ## Noch nicht enthalten
 

@@ -73,7 +73,10 @@ jobs:
           {
             echo "Änderungen in $GITHUB_REF_NAME:"
             echo
-            git log --pretty=format='- %s' $range
+            # Doppelpunkt-Syntax „format:- %s" verwenden: git würde die
+            # Gleichheits-Syntax (format=…) wörtlich nehmen und "format="
+            # vor jede Zeile schreiben (getestet mit git 2.x, Xcode-Toolchain).
+            git log --pretty='format:- %s' $range
             echo
           } > "$archives/${zip_name}.md"
 
