@@ -12,7 +12,7 @@ final class DatabaseTests: StoreTestCase {
         XCTAssertTrue(try manager.integrityCheck())
     }
 
-    /// Schema und Daten, wie die Python-Version 0.2/0.3 sie angelegt hat.
+    /// Schema und Daten, wie eine frühere App-Version sie angelegt hat.
     func testOldDatabaseIsUpgradedWithoutDataLoss() throws {
         manager = nil; ledger = nil; budgets = nil
         let legacy = directory.appendingPathComponent("legacy.sqlite")

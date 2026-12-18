@@ -181,7 +181,7 @@ class DatabaseImportTests: StoreTestCase {
     // MARK: Altversionen
 
     func testLegacyDatabaseIsUpgradedDuringImport() throws {
-        // Datenbank im Schema von Version 1/2 (wie die Python-Version 0.3).
+        // Datenbank im alten Schema (Version 1/2), wie sie eine frühere App-Version hinterlässt.
         let legacyURL = directory.appendingPathComponent("legacy.sqlite")
         let db = try SQLiteDatabase(path: legacyURL.path)
         try db.exec(Migrations.v1)

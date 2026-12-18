@@ -44,8 +44,8 @@ Kategorien kommen vom Nutzer oder aus `importDatabase(from:)`.
 `importDatabase(from:)` führt eine gewählte Datei in einer Transaktion der aktuellen Datenbank zu:
 
 1. **Das Original wird nie geöffnet oder verändert:** zuerst Kopie in einen temporären Ordner
-   (inkl. WAL-Nebendateien), die Kopie wird migriert – so funktionieren auch Altversionen
-   (Schema 1/2, z. B. Python-Version 0.3) und alte Backups.
+   (inkl. WAL-Nebendateien), die Kopie wird migriert – so funktionieren auch Dateien im alten
+   Schema (1/2) und alte Backups.
 2. Vor der Schreibaktion entsteht automatisch `backups/vor-import-….sqlite`.
 3. Kategorien werden über den Namen zugeordnet (exakt oder ignoriert die Groß-/Kleinschreibung)
    und sonst neu angelegt; Buchungen kommen als neue Zeilen dazu (inkl. Papierkorb-Status und

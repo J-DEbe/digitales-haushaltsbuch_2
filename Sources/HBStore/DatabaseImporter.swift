@@ -30,7 +30,7 @@ extension DatabaseManager {
     ///
     /// - Die gewählte Datei bleibt **unverändert**: sie wird zuerst in einen temporären Ordner kopiert
     ///   (inkl. der WAL-Nebendateien) und dort migriert. So lassen sich auch Altbestände importieren
-    ///   (alte Backups, `household.db` der Python-Version).
+    ///   (alte Backups, Dateien früherer App-Versionen).
     /// - Vorhandene Daten gehen nicht verloren: Kategorien werden über den Namen zugeordnet,
     ///   vorhandene Budgets und Regeln bleiben, Buchungen werden als neue Zeilen angelegt
     ///   (inkl. Papierkorb-Status und Zeitstempel).

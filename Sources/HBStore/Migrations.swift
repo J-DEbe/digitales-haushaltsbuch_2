@@ -11,7 +11,6 @@ struct Migration {
 ///  - Neue Funktion = neuer Eintrag am Ende von `all`. Bestehende Einträge nie ändern.
 ///  - Jeder Schritt läuft in einer Transaktion: er gelingt ganz oder gar nicht.
 ///  - Vor dem Update einer bestehenden Datenbank wird automatisch ein Backup angelegt.
-///  - Version 1 und 2 sind identisch mit dem Schema der Python-Version 0.3.
 ///  - Das SQL steht in Docs/DATABASE.md erklärt; Tools/verify_sql.py prüft es gegen echtes SQLite.
 ///
 /// Hinweis zu den Startdaten: Frühe Versionen legten bei einer leeren Datenbank 13
@@ -21,7 +20,7 @@ struct Migration {
 /// alten Seeds waren ohnehin nur für leere Tabellen gedacht (WHERE NOT EXISTS / JOIN).
 enum Migrations {
     static let all: [Migration] = [
-        Migration(version: 1, name: "Basisschema (wie Version 0.2/0.3)", sql: v1),
+        Migration(version: 1, name: "Basisschema", sql: v1),
         Migration(version: 2, name: "Kategorisierungsregeln", sql: v2),
         Migration(version: 3, name: "Gehärtetes Buchungsschema, Papierkorb, View v_effective", sql: v3),
         Migration(version: 4, name: "Budgets", sql: v4),

@@ -48,11 +48,10 @@ Abhängigkeiten zeigen nur nach unten. HBCore kennt weder SQLite noch SwiftUI.
 
 `~/Library/Application Support/DigitalesHaushaltsbuch/haushaltsbuch.sqlite`, Backups daneben im Ordner `backups/`
 (automatisch einmal täglich, vor jedem Update, vor jedem Import und per Knopf „Backup jetzt erstellen“).
-**Von der Python-Version 0.3:** Beim ersten Start wird deren `household.db` kopiert und aktualisiert. Das Original bleibt unverändert.
-**Datenort ändern:** Über „Hilfe ▸ Meine Daten ▸ Datenort ändern …“ lässt sich die Datenbank in jeden anderen
+**Datenort ändern:** Über „Hilfe ▸ Meine Daten ▸ Datenort ändern …" lässt sich die Datenbank in jeden anderen
 Ordner bringen – die App läuft nahtlos weiter. Liegt dort schon eine Datenbank, werden die Daten zusammengeführt.
-**Bestehende Daten importieren:** Über „Hilfe ▸ Datenbank importieren“ wird eine andere Datei
-(ein Backup, die Datenbank eines anderen Macs, die alte `household.db`) in die aktuelle Datenbank
+**Bestehende Daten importieren:** Über „Hilfe ▸ Datenbank importieren" wird eine andere Datei
+(ein Backup, die Datenbank eines anderen Macs) in die aktuelle Datenbank
 zusammengeführt. Das Original bleibt unverändert (alt ist erlaubt – es wird nur die Kopie aktualisiert),
 gleiche Buchungen werden übersprungen, vorher entsteht ein Backup.
 

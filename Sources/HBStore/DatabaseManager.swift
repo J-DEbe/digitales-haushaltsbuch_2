@@ -44,20 +44,11 @@ public final class DatabaseManager {
         return support.appendingPathComponent("DigitalesHaushaltsbuch", isDirectory: true)
     }
 
-    /// Öffnet die Standarddatenbank. Gibt es noch keine, wird eine vorhandene Datenbank der
-    /// Python-Version (`household.db`) kopiert; das Original bleibt unverändert.
+    /// Öffnet die Standarddatenbank. Gibt es noch keine, wird eine leere Datenbank angelegt.
     public static func openDefault() throws -> DatabaseManager {
         let directory = defaultDirectory()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let target = directory.appendingPathComponent("haushaltsbuch.sqlite")
-        if !FileManager.default.fileExists(atPath: target.path) {
-            let support = directory.deletingLastPathComponent()
-            let candidates = [directory.appendingPathComponent("household.db"),
-                              support.appendingPathComponent("Digitales Haushaltsbuch/household.db")]
-            if let legacy = candidates.first(where: { FileManager.default.fileExists(atPath: $0.path) }) {
-                try FileManager.default.copyItem(at: legacy, to: target)
-            }
-        }
         return try DatabaseManager(databaseURL: target)
     }
 

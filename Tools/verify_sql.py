@@ -131,12 +131,11 @@ check("USD wird in Euro umgerechnet (85,00 $ × 0,923456 → 78,49 €)",
 check("EUR bleibt unverändert",
       cur.execute("SELECT v.effective_cents FROM v_effective v JOIN transactions t ON t.id = v.id WHERE t.currency='EUR'").fetchone()[0] == 500)
 
-# ---------------------------------------------------------------- 4. Update einer Datenbank der Python-Version 0.2/0.3
-print("Update einer 0.3-Datenbank (Python-Schema) ohne Datenverlust")
-sys.path.insert(0, str(ROOT.parent / "haushaltsbuch" / "src"))
+# ---------------------------------------------------------------- 4. Update einer Datenbank einer früheren App-Version
+print("Update einer Altdatenbank (Schema 1/2) ohne Datenverlust")
 old = open_db()
 for v in (1, 2):
-    apply(old, v, migrations()[v])   # v1/v2-Schema ist identisch mit dem Python-Schema
+    apply(old, v, migrations()[v])   # Schema 1/2, wie es eine frühere App-Version angelegt hat
 # Alte Datenbanken bringen eigene Kategorien und Regeln mit (die alten Standarddaten aus v1/v2
 # wurden entfernt); für den Test werden zwei Kategorien explizit angelegt.
 old.execute("INSERT INTO categories(name, type) VALUES('Lebensmittel', 'expense'), ('Gehalt', 'income')")
