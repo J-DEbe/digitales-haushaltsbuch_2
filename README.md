@@ -54,6 +54,9 @@ Ordner bringen – die App läuft nahtlos weiter. Liegt dort schon eine Datenban
 (ein Backup, die Datenbank eines anderen Macs) in die aktuelle Datenbank
 zusammengeführt. Das Original bleibt unverändert (alt ist erlaubt – es wird nur die Kopie aktualisiert),
 gleiche Buchungen werden übersprungen, vorher entsteht ein Backup.
+**Von vorn beginnen:** Über „Hilfe ▸ Von vorn beginnen ▸ Alles löschen …" werden sämtliche Daten
+entfernt (einschließlich Einstellungen). Vorher wird eine Sicherung in einen vom Nutzer gewählten
+Ordner gelegt – von dort lässt sie sich jederzeit per Import zurückholen.
 
 ## Updates
 

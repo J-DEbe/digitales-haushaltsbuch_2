@@ -23,6 +23,7 @@ manager.ledger / .rules / .budgets                        // die Repositories (P
 try manager.backupNow() -> URL                            // Backup mit Zeitstempel
 try manager.backup(to: url)                               // konsistente Kopie, auch im Betrieb
 try manager.autoBackupIfNeeded(keep: 14)                  // höchstens eins pro Tag
+try manager.resetEverything(backupTo: folder) -> URL      // alles löschen, Sicherung in den gewählten Ordner
 try manager.integrityCheck() -> Bool
 try manager.importDatabase(from: url) -> DatabaseImportReport
 try manager.relocate(to: directory, deleteOriginals:)     // (DatabaseManager, Bericht)
@@ -69,6 +70,21 @@ Kategorien kommen vom Nutzer oder aus `importDatabase(from:)`.
    Standardort in Application Support.
 
 Die App bekommt den geprüften `DatabaseManager` zurück und arbeitet nahtlos weiter (kein Neustart).
+
+## Von vorn beginnen (alles löschen)
+
+`resetEverything(backupTo:)` bringt die App auf den leeren Startzustand einer frischen
+Installation – in diesem Schritt:
+
+1. **Sicherung zuerst:** konsistente Kopie als `vor-dem-Neustart-….sqlite` in dem vom Nutzer
+   gewählten Ordner. Die App liest in diesem Ordner nie selbst und löscht dort nie automatisch;
+   zurückholen lässt sich die Datei jederzeit per `importDatabase(from:)`.
+2. **Dann in einer Transaktion löschen** (Reihenfolge wegen der Fremdschlüssel): Budgets →
+   Buchungen → Kategorien (Stichwort-Regeln verschwinden per `ON DELETE CASCADE`) →
+   Einstellungen (zurück auf die Startwerte `currency='EUR'`, `fiscal_year_start_month='1'`).
+
+Schlägt ein Schritt fehl, bleibt alles unverändert (eine Transaktion, ganz oder gar nicht;
+die Sicherung darf vorher entstehen und einfach weiter existieren).
 
 ## Regeln
 

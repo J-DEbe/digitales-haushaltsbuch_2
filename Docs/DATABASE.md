@@ -45,6 +45,15 @@ Buchungen (einschließlich Papierkorb) ändern `category_id` und `updated_at`, M
 werden per SQLite-Upsert zu den Budgets der Zielkategorie **addiert** – und erst danach
 gelöscht. Externe Werkzeuge sollten dieselbe Reihenfolge einhalten.
 
+## Alles löschen („Von vorn beginnen")
+
+Die App kann sämtliche Daten auf einmal entfernen und startet danach so leer wie eine frische
+Installation. Auch hier gilt dieselbe Reihenfolge (Kinder zuerst, wegen der Fremdschlüssel):
+`budgets` → `transactions` → `categories` (Stichwort-Regeln per `ON DELETE CASCADE`) →
+`settings` (zurück auf die Startwerte `currency='EUR'`, `fiscal_year_start_month='1'`).
+Alles läuft in einer Transaktion; vorher sichert die App die Datenbank in einen vom Nutzer
+gewählten Ordner (`vor-dem-Neustart-….sqlite`), von dem aus sich per Import wiederherstellen lässt.
+
 ## Daten von anderen Tools
 
 Drei Wege, vom sichersten zum direktesten.

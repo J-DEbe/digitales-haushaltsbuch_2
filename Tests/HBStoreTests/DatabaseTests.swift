@@ -132,4 +132,55 @@ final class DatabaseTests: StoreTestCase {
         let autos = try FileManager.default.contentsOfDirectory(atPath: manager.backupDirectory.path).filter { $0.hasPrefix("auto-") }
         XCTAssertEqual(autos.count, 3)
     }
+
+    // MARK: Von vorn beginnen (alles löschen)
+
+    /// „Alles löschen" entfernt sämtliche Daten inkl. Einstellungen und legt vorher eine
+    /// Sicherung in den gewählten Ordner – dort bleibt sie liegen (die App liest nie dort).
+    func testResetEverythingWipesDataAndLeavesBackup() throws {
+        let food = try category("Lebensmittel", .expense)
+        _ = try category("Gehalt", .income)
+        try add("2026-12-01", 4250, .expense, food, "REWE")
+        let trashed = try add("2026-12-02", 100, .expense, food, "Alt")
+        try ledger.moveToTrash(id: trashed)
+        try ledger.addRule(keyword: "rewe", categoryID: food.id)
+        try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 500, count: 12))
+        try manager.database.run("UPDATE settings SET value = 'USD' WHERE key = 'currency'")
+
+        let folder = directory.appendingPathComponent("meine-sicherung", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let backupURL = try manager.resetEverything(backupTo: folder)
+        XCTAssertTrue(backupURL.lastPathComponent.hasPrefix("vor-dem-Neustart-"))
+
+        // Alles ist weg – auch die Stichwort-Regeln (CASCADE) und die Einstellungen (Startwerte).
+        XCTAssertTrue(try ledger.categories(includeInactive: true).isEmpty)
+        XCTAssertTrue(try ledger.rules().isEmpty)
+        XCTAssertTrue(try manager.budgets.budgets(year: 2026).isEmpty)
+        let settings = try manager.database.query("SELECT key, value FROM settings ORDER BY key") { "\($0.text(0))=\($0.text(1))" }
+        XCTAssertEqual(settings, ["currency=EUR", "fiscal_year_start_month=1"])
+
+        // Die Sicherung hält die alten Daten – wiederherstellbar per Import.
+        let backup = try SQLiteDatabase(path: backupURL.path)
+        XCTAssertEqual(try backup.query("SELECT COUNT(*) FROM transactions") { $0.int(0) }, [2])
+        XCTAssertEqual(try backup.query("SELECT COUNT(*) FROM categories") { $0.int(0) }, [2])
+        XCTAssertEqual(try backup.query("SELECT COUNT(*) FROM category_rules") { $0.int(0) }, [1])
+        XCTAssertEqual(try backup.query("SELECT COUNT(*) FROM budgets") { $0.int(0) }, [12])
+
+        // Die App arbeitet nach dem Löschen nahtlos weiter.
+        try add("2026-12-03", 700, .expense, try category("Sonstiges", .expense))
+        XCTAssertEqual(try ledger.bookings(year: 2026, month: 12).count, 1)
+
+        // Weder die automatische Backup-Pflege noch ein zweites Backup berühren die Sicherung.
+        try manager.autoBackupIfNeeded()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: backupURL.path))
+    }
+
+    /// Auch auf einer leeren Datenbank gelingt das Zurücksetzen (Sicherung entsteht trotzdem).
+    func testResetEverythingOnEmptyDatabaseStillBacksUp() throws {
+        let folder = directory.appendingPathComponent("sicherung", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let backupURL = try manager.resetEverything(backupTo: folder)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: backupURL.path))
+        XCTAssertTrue(try ledger.categories().isEmpty)
+    }
 }

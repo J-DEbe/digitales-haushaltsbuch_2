@@ -14,12 +14,15 @@ struct HelpView: View {
     @State private var relocationMerges = false
     @State private var deleteOriginals = false
     @State private var relocationSummary: String?
+    @State private var resetCandidate: URL?
+    @State private var resetSummary: String?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 dataSection
                 backupSection
+                resetSection
                 importSection
                 aboutSection
             }
@@ -51,6 +54,14 @@ struct HelpView: View {
                 + "Vorhandene Daten bleiben erhalten, bereits vorhandene Buchungen werden übersprungen. "
                 + "Die gewählte Datei selbst bleibt unverändert; vorher wird automatisch ein Backup erstellt.")
         }
+        .alert("Alles gelöscht", isPresented: Binding(
+            get: { resetSummary != nil },
+            set: { if !$0 { resetSummary = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(resetSummary ?? "")
+        }
         .alert("Datenort geändert", isPresented: Binding(
             get: { relocationSummary != nil },
             set: { if !$0 { relocationSummary = nil } }
@@ -64,6 +75,12 @@ struct HelpView: View {
             set: { if !$0 { relocationCandidate = nil } }
         )) {
             if let url = relocationCandidate { relocationSheet(url) }
+        }
+        .sheet(isPresented: Binding(
+            get: { resetCandidate != nil },
+            set: { if !$0 { resetCandidate = nil } }
+        )) {
+            if let folder = resetCandidate { resetSheet(folder) }
         }
     }
 
@@ -100,6 +117,20 @@ struct HelpView: View {
                 + "Sie liegen im Ordner „backups“ neben der Datenbank. Auf Wunsch auch mit dem Knopf unten.")
                 .foregroundStyle(.secondary)
             Button("Backup jetzt erstellen", action: backupNow)
+        }
+    }
+
+    // MARK: Von vorn beginnen
+
+    private var resetSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Von vorn beginnen").font(.title2.weight(.semibold))
+            Text("Entfernt sämtliche Daten – Buchungen, Kategorien, Stichwort-Regeln, Budgets und "
+                + "Einstellungen. Vorher wird eine Sicherung in einen von dir gewählten Ordner gelegt; "
+                + "die App liest dort nie selbst. Zurückholen lässt sich die Sicherung jederzeit über "
+                + "„Datenbank importieren“.")
+                .foregroundStyle(.secondary)
+            Button("Alles löschen …", role: .destructive, action: chooseResetFolder)
         }
     }
 
@@ -147,6 +178,54 @@ struct HelpView: View {
             let url = try model.manager.backupNow()
             NSWorkspace.shared.activateFileViewerSelecting([url])
         } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func chooseResetFolder() {
+        let panel = NSOpenPanel()
+        panel.message = "Wähle den Ordner, in dem die Sicherung vor dem Löschen gespeichert wird."
+        panel.prompt = "Hierher sichern"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = model.manager.databaseURL.deletingLastPathComponent()
+        if panel.runModal() == .OK, let url = panel.url {
+            resetCandidate = url
+        }
+    }
+
+    @ViewBuilder
+    private func resetSheet(_ folder: URL) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Alles löschen?").font(.title3.weight(.semibold))
+            Text("Sämtliche Daten – Buchungen, Kategorien, Stichwort-Regeln, Budgets und Einstellungen – "
+                + "werden endgültig entfernt. Die App startet danach so leer wie neu.")
+                .foregroundStyle(.secondary)
+            Text("Vorher wird eine Sicherung hier abgelegt:\n\(folder.appendingPathComponent("vor-dem-Neustart-….sqlite").path)")
+                .font(.callout)
+            Text("Die App liest in diesem Ordner nie selbst. Zurückholen lässt sich die Sicherung "
+                + "jederzeit über „Datenbank importieren“.")
+                .font(.callout).foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("Abbrechen", role: .cancel) { resetCandidate = nil }.keyboardShortcut(.cancelAction)
+                Button("Alles löschen", role: .destructive) { performReset(folder) }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 460)
+    }
+
+    private func performReset(_ folder: URL) {
+        do {
+            let url = try model.manager.resetEverything(backupTo: folder)
+            resetCandidate = nil
+            resetSummary = "Alle Daten wurden gelöscht. Die Sicherung liegt hier:\n\(url.path)"
+            model.didChange()
+            reveal(url)
+        } catch {
+            resetCandidate = nil
             message = error.localizedDescription
         }
     }

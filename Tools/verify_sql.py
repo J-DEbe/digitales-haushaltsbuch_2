@@ -149,6 +149,33 @@ check("Buchungen hängen nach dem Umhängen an der Zielkategorie",
       and dele.execute("SELECT COUNT(*) FROM transactions WHERE category_id=?", (cat["Haustier"],)).fetchone()[0] == 1)
 check("nach dem Umhängen ist die Quelle löschbar", not rejected(dele, "DELETE FROM categories WHERE id=?", (cat["Ausgaben"],)))
 
+# ---------------------------------------------------------------- 2c. Von vorn beginnen: alles löschen
+print("Von vorn beginnen: vollständiges Löschen inklusive Einstellungen")
+wipe = open_db()
+migrate(wipe)
+wipe.execute("INSERT INTO categories(name, type) VALUES('Ausgaben', 'expense'), ('Gehalt', 'income')")
+ausgaben = wipe.execute("SELECT id FROM categories WHERE name='Ausgaben'").fetchone()[0]
+wipe.execute(INS, ("2026-12-11", 500, "expense", ausgaben))
+wipe.execute("INSERT INTO category_rules(keyword, category_id) VALUES('test', ?)", (ausgaben,))
+wipe.execute("INSERT INTO budgets VALUES(?,?,?,?)", (ausgaben, 2026, 3, 10_000))
+wipe.execute("UPDATE settings SET value='USD' WHERE key='currency'")
+# Reihenfolge wie in DatabaseManager.resetEverything: Kinder zuerst (Fremdschlüssel RESTRICT).
+for stmt in ["DELETE FROM budgets",
+             "DELETE FROM transactions",
+             "DELETE FROM categories",          # Stichwort-Regeln verschwinden per CASCADE
+             "DELETE FROM settings",
+             "INSERT INTO settings(key, value) VALUES('currency', 'EUR'), ('fiscal_year_start_month', '1')"]:
+    wipe.execute(stmt)
+check("alle Datentabellen sind leer", all(
+    wipe.execute("SELECT COUNT(*) FROM " + t).fetchone()[0] == 0
+    for t in ("categories", "transactions", "category_rules", "budgets")))
+check("Einstellungen zurück auf die Startwerte",
+      dict(wipe.execute("SELECT key, value FROM settings")) == {"currency": "EUR", "fiscal_year_start_month": "1"})
+wipe.execute("INSERT INTO categories(name, type) VALUES('Neu', 'expense')")
+neu = wipe.execute("SELECT id FROM categories WHERE name='Neu'").fetchone()[0]
+check("nach dem Löschen ist die Datenbank wieder voll benutzbar",
+      not rejected(wipe, INS, ("2026-12-12", 700, "expense", neu)))
+
 # ---------------------------------------------------------------- 3. Papierkorb & View
 print("Papierkorb und v_effective")
 conn.execute("UPDATE transactions SET deleted_at='2026-12-11T10:00:00Z' WHERE amount_cents=500")

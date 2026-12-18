@@ -92,6 +92,27 @@ public final class DatabaseManager {
         return created
     }
 
+    /// Löscht sämtliche Daten (Buchungen, Kategorien, Stichwort-Regeln, Budgets und
+    /// Einstellungen) und bringt die App auf den leeren Startzustand einer frischen
+    /// Installation. Vorher wird eine Sicherung in `folder` abgelegt – die App liest in
+    /// diesem Ordner nie selbst; zurückholen lässt sich die Datei per Import.
+    @discardableResult
+    public func resetEverything(backupTo folder: URL) throws -> URL {
+        let backupURL = folder.appendingPathComponent("vor-dem-Neustart-\(Self.stamp()).sqlite")
+        try backup(to: backupURL)
+        try database.transaction {
+            // Reihenfolge wegen der Fremdschlüssel (RESTRICT): Kinder zuerst, dann Eltern.
+            // Die Stichwort-Regeln verschwinden automatisch mit den Kategorien (CASCADE).
+            try database.exec("DELETE FROM budgets")
+            try database.exec("DELETE FROM transactions")
+            try database.exec("DELETE FROM categories")
+            // Einstellungen zurück auf die Startwerte (wie bei einer frischen Datenbank).
+            try database.exec("DELETE FROM settings")
+            try database.exec("INSERT INTO settings(key, value) VALUES('currency', 'EUR'), ('fiscal_year_start_month', '1')")
+        }
+        return backupURL
+    }
+
     /// `true`, wenn SQLite die Datei als intakt meldet.
     public func integrityCheck() throws -> Bool {
         try database.query("PRAGMA integrity_check") { $0.text(0) } == ["ok"]
