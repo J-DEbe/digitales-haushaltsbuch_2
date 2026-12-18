@@ -10,7 +10,7 @@ Wer von außen Daten liest oder schreibt, hält sich an dieses Dokument.
 | `categories` | `id`, `name`, `type` (`income`/`expense`), `is_active`; eindeutig je (`name`,`type`) |
 | `transactions` | `id`, `date` (`YYYY-MM-DD`), `amount_cents` (> 0), `type`, `category_id`, `description`, `person` („Wer?“, optional, Standard `''`), `currency` (ISO-4217, Standard `'EUR'`), `rate_ppm` (Wechselkurs-Schnappschuss, Standard `1000000`), `created_at`, `updated_at`, `deleted_at` (Papierkorb) |
 | `category_rules` | Stichwort → Kategorie für die automatische Zuordnung |
-| `budgets` | je (`category_id`, `year`, `month`) ein Betrag in Cent (≥ 0) |
+| `budgets` | je (`category_id`, `year`, `month`) ein Betrag in Cent (≥ 0). **Eine Kategorie gilt als budgetiert für ein Jahr, genau wenn für sie (`category_id`, `year`)-Zeilen existieren** – Auswahl der App („Kategorie hinzufügen“/„Übernehmen“ legt Zeilen an, „Entfernen“ löscht sie wieder, andere Jahre bleiben). Zeilen mit `0` sind erlaubt (ausgewählt, aber noch ohne Betrag). |
 | `settings`, `schema_migrations` | Einstellungen, Versionsstand des Schemas. Bekannte `settings`-Schlüssel: `currency`, `fiscal_year_start_month` und `report_tabs` (JSON-Liste der Auswertungs-Tabs: `id`, `name`, `scope` – Kategorie-Auswahl je Tab; verwaltet von der App, nicht editieren) |
 | **View `v_effective`** | wirksame Buchungen: ohne Papierkorb, mit `effective_cents` (Betrag in **Euro**, über den je Buchung gespeicherten Kurs umgerechnet). **Alle Statistiken lesen diese View.** |
 

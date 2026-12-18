@@ -53,11 +53,16 @@ public struct BudgetLine: Identifiable, Sendable {
 
 public struct BudgetPlan: Sendable {
     public let year: Int
+    /// Kategorien, die für dieses Jahr ausdrücklich budgetiert wurden (es gibt Budgetzeilen dafür).
     public let lines: [BudgetLine]
+    /// Kategorien mit Ausgaben, aber ohne Budgetzeilen in diesem Jahr – separat gemeldet,
+    /// nicht in `lines` enthalten (die Ansicht entscheidet, ob und wie sie sie zeigt).
+    public let unbudgeted: [BudgetLine]
 
-    public init(year: Int, lines: [BudgetLine]) {
+    public init(year: Int, lines: [BudgetLine], unbudgeted: [BudgetLine] = []) {
         self.year = year
         self.lines = lines
+        self.unbudgeted = unbudgeted
     }
 
     /// Summe über alle Kategorien für einen Monat (1...12).
@@ -85,6 +90,14 @@ public final class BudgetService {
     private let budgetRepository: BudgetRepository
     private let ledgerRepository: LedgerRepository
     private let carryOverspend: Bool
+
+    /// Jahre, die die Datenbank für Budgets zulässt (CHECK in Migration 4).
+    public static let minYear = 1900
+    public static let maxYear = 9999
+
+    /// Ob `year` als Budgetjahr gültig ist. Jedes Jahr in dieser Spanne ist planbar –
+    /// auch Jahre ohne Buchungen oder Budgets (z. B. zum Nachtragen historischer Budgets).
+    public static func isValidYear(_ year: Int) -> Bool { (minYear...maxYear).contains(year) }
 
     public init(budgets: BudgetRepository, ledger: LedgerRepository, carryOverspend: Bool = true) {
         self.budgetRepository = budgets
@@ -119,6 +132,8 @@ public final class BudgetService {
 
     // MARK: Lesen
 
+    /// Der Plan für ein Jahr: nur Kategorien mit Budgetzeilen (ausdrücklich ausgewählt).
+    /// Kategorien mit Ausgaben ohne Budget wandern nach `unbudgeted`.
     public func plan(year: Int) throws -> BudgetPlan {
         let categories = try ledgerRepository.categories(kind: .expense, includeInactive: true)
         var budgetByCategory: [Int64: [Int]] = [:]
@@ -134,16 +149,34 @@ public final class BudgetService {
             spentByCategory[sum.categoryID] = months
         }
         var lines: [BudgetLine] = []
+        var unbudgeted: [BudgetLine] = []
         for category in categories {
             let budget = budgetByCategory[category.id]
             let spent = spentByCategory[category.id]
-            // Aktive Kategorien immer zeigen (zum Eintragen); inaktive nur, wenn sie etwas enthalten.
-            guard category.isActive || budget != nil || spent != nil else { continue }
-            lines.append(BudgetLine(category: category,
-                                    months: Self.rollover(budget: budget ?? [], spent: spent ?? [], carryOverspend: carryOverspend)))
+            if let budget {
+                lines.append(BudgetLine(category: category,
+                                        months: Self.rollover(budget: budget, spent: spent ?? [], carryOverspend: carryOverspend)))
+            } else if let spent {
+                unbudgeted.append(BudgetLine(category: category,
+                                             months: Self.rollover(budget: [], spent: spent, carryOverspend: carryOverspend)))
+            }
         }
-        lines.sort { $0.category.name.localizedCaseInsensitiveCompare($1.category.name) == .orderedAscending }
-        return BudgetPlan(year: year, lines: lines)
+        func byName(_ a: BudgetLine, _ b: BudgetLine) -> Bool {
+            a.category.name.localizedCaseInsensitiveCompare(b.category.name) == .orderedAscending
+        }
+        lines.sort(by: byName)
+        unbudgeted.sort(by: byName)
+        return BudgetPlan(year: year, lines: lines, unbudgeted: unbudgeted)
+    }
+
+    /// Jahre für die Jahresauswahl: Jahre mit Budgets, Jahre mit Buchungen (damit auch
+    /// historische Budgets nachtragbar sind) und das aktuelle Jahr samt Nachbarn – neueste zuerst.
+    public func budgetYears() throws -> [Int] {
+        let current = CalendarDate.today.year
+        var years = Set(try budgetRepository.years())
+        years.formUnion(try ledgerRepository.years())
+        years.formUnion([current - 1, current, current + 1])
+        return Array(years).sorted(by: >)
     }
 
     /// Die 12 Monatsbudgets einer Kategorie (für den Editor).
@@ -158,6 +191,7 @@ public final class BudgetService {
     // MARK: Schreiben
 
     public func setBudget(categoryID: Int64, year: Int, monthlyCents: [Int]) throws {
+        guard Self.isValidYear(year) else { throw LedgerError.invalid("Das Jahr muss zwischen \(Self.minYear) und \(Self.maxYear) liegen.") }
         guard monthlyCents.count == 12 else { throw LedgerError.invalid("Ein Budget braucht genau 12 Monatswerte.") }
         guard monthlyCents.allSatisfy({ $0 >= 0 }) else { throw LedgerError.invalid("Budgets dürfen nicht negativ sein.") }
         let categories = try ledgerRepository.categories(kind: .expense, includeInactive: true)
@@ -167,10 +201,50 @@ public final class BudgetService {
         try budgetRepository.saveBudgets(year: year, monthlyCentsByCategory: [categoryID: monthlyCents])
     }
 
+    /// Legt den genannten Kategorien das Budget für `year` an. Die Monatsbeträge werden aus den
+    /// Zeilen von `seedFromYear` (meist das Vorjahr) je Monat übernommen, sonst sind es 0.
+    /// Kategorien, die für `year` schon Zeilen haben, werden übersprungen.
+    /// Gibt die Zahl der wirklich angelegten Kategorien zurück.
+    @discardableResult
+    public func addBudgets(categoryIDs: [Int64], year: Int, seedFromYear: Int? = nil) throws -> Int {
+        guard Self.isValidYear(year) else { throw LedgerError.invalid("Das Jahr muss zwischen \(Self.minYear) und \(Self.maxYear) liegen.") }
+        let categories = try ledgerRepository.categories(kind: .expense, includeInactive: true)
+        for id in categoryIDs where !categories.contains(where: { $0.id == id }) {
+            throw LedgerError.invalid("Budgets gibt es nur für Ausgaben-Kategorien.")
+        }
+        var seed: [Int64: [Int]] = [:]
+        if let seedFromYear {
+            for entry in try budgetRepository.budgets(year: seedFromYear) where (1...12).contains(entry.month) {
+                var months = seed[entry.categoryID] ?? Array(repeating: 0, count: 12)
+                months[entry.month - 1] = entry.cents
+                seed[entry.categoryID] = months
+            }
+        }
+        var alreadyBudgeted = Set<Int64>()
+        for entry in try budgetRepository.budgets(year: year) { alreadyBudgeted.insert(entry.categoryID) }
+        var toAdd: [Int64: [Int]] = [:]
+        for id in categoryIDs where !alreadyBudgeted.contains(id) {
+            toAdd[id] = seed[id] ?? Array(repeating: 0, count: 12)
+        }
+        guard !toAdd.isEmpty else { return 0 }
+        try budgetRepository.saveBudgets(year: year, monthlyCentsByCategory: toAdd)
+        return toAdd.count
+    }
+
+    /// Entfernt das Budget einer Kategorie für ein Jahr (andere Jahre bleiben unberührt).
+    public func removeBudget(categoryID: Int64, year: Int) throws {
+        let categories = try ledgerRepository.categories(kind: .expense, includeInactive: true)
+        guard categories.contains(where: { $0.id == categoryID }) else {
+            throw LedgerError.invalid("Budgets gibt es nur für Ausgaben-Kategorien.")
+        }
+        try budgetRepository.deleteBudgets(categoryID: categoryID, year: year)
+    }
+
     /// Kopiert alle Budgets von `source` nach `target` (vorhandene Werte dieser Kategorien werden ersetzt).
     /// Gibt die Zahl der kopierten Kategorien zurück.
     @discardableResult
     public func copyBudgets(from source: Int, to target: Int) throws -> Int {
+        guard Self.isValidYear(target) else { throw LedgerError.invalid("Das Jahr muss zwischen \(Self.minYear) und \(Self.maxYear) liegen.") }
         var byCategory: [Int64: [Int]] = [:]
         for entry in try budgetRepository.budgets(year: source) where (1...12).contains(entry.month) {
             var months = byCategory[entry.categoryID] ?? Array(repeating: 0, count: 12)

@@ -38,4 +38,12 @@ final class SQLiteBudgetRepository: BudgetRepository {
             try db.run("DELETE FROM budgets WHERE category_id = ?", [sourceID])
         }
     }
+
+    func years() throws -> [Int] {
+        try db.query("SELECT DISTINCT year FROM budgets ORDER BY year DESC", []) { Int($0.int(0)) }
+    }
+
+    func deleteBudgets(categoryID: Int64, year: Int) throws {
+        try db.run("DELETE FROM budgets WHERE category_id = ? AND year = ?", [categoryID, year])
+    }
 }

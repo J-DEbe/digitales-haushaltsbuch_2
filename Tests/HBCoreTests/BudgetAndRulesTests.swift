@@ -51,6 +51,15 @@ final class BudgetMathTests: XCTestCase {
         XCTAssertEqual(BudgetMonth(month: 1, budget: 0, carryIn: 0, spent: 1).status, .over)
         XCTAssertEqual(BudgetMonth(month: 1, budget: 0, carryIn: 0, spent: 0).status, .ok)
     }
+
+    func testYearRange() {
+        // Jedes Jahr der Datenbank-Spanne ist planbar – auch ohne Buchungen oder Budgets.
+        XCTAssertTrue(BudgetService.isValidYear(BudgetService.minYear))
+        XCTAssertTrue(BudgetService.isValidYear(BudgetService.maxYear))
+        XCTAssertTrue(BudgetService.isValidYear(2022))
+        XCTAssertFalse(BudgetService.isValidYear(BudgetService.minYear - 1))
+        XCTAssertFalse(BudgetService.isValidYear(BudgetService.maxYear + 1))
+    }
 }
 
 final class KeywordStrategyTests: XCTestCase {

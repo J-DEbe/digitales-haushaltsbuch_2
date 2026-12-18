@@ -62,4 +62,9 @@ public protocol BudgetRepository {
     /// Budgets einer Kategorie auf eine andere umhängen: gleiche Monate werden addiert
     /// (nichts geht verloren), danach gehört die Quelle keine Budgets mehr.
     func reassignBudgets(from sourceID: Int64, to targetID: Int64) throws
+    /// Jahre, für die überhaupt Budgetzeilen existieren, neueste zuerst.
+    /// Eine Kategorie gilt als budgetiert für ein Jahr, genau wenn für sie Zeilen existieren.
+    func years() throws -> [Int]
+    /// Entfernt alle Monatsbudgets einer Kategorie in einem Jahr. Andere Jahre bleiben unberührt.
+    func deleteBudgets(categoryID: Int64, year: Int) throws
 }

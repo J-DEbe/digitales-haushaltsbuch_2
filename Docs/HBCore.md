@@ -34,6 +34,8 @@ LedgerService(repository:rules:budgets:strategy:rateProvider:)
 BudgetService(budgets:ledger:carryOverspend:)
   plan(year:) -> BudgetPlan      monthlyBudget(categoryID:year:)
   setBudget(categoryID:year:monthlyCents:)   copyBudgets(from:to:)
+  addBudgets(categoryIDs:year:seedFromYear:)   removeBudget(categoryID:year:)
+  budgetYears()
   static rollover(budget:spent:carryOverspend:)   static split(yearlyCents:)
 ```
 
@@ -52,6 +54,14 @@ Repositories enthalten *keine* Fachregeln, nur Speichern und Lesen.
   der Historienwert bleibt also auch dann gleich, wenn sich Kurse später ändern.
 - Budgetübertrag: Übriges wandert in den nächsten Monat **desselben Jahres**; am 1. Januar beginnt jede Kategorie bei 0.
   `carryOverspend` (Standard `true`): Überziehungen mindern die Folgemonate; bei `false` wird nur Übriges übertragen.
+- **Budgets je Jahr auswählen:** Eine Kategorie ist für ein Jahr budgetiert, genau wenn Budgetzeilen dafür existieren.
+  `plan(year:)` liefert nur diese Kategorien in `lines`; Kategorien mit Ausgaben ohne Budget wandern nach
+  `BudgetPlan.unbudgeted` (die Ansicht zeigt sie separat). `addBudgets(categoryIDs:year:seedFromYear:)` legt sie an
+  (Beträge aus dem Seed-Jahr, sonst 0; Vorhandenes wird übersprungen), `removeBudget(categoryID:year:)` entfernt ein
+  Jahr. `budgetYears()` listet für die Jahresauswahl Jahre mit Budgets, Jahre mit Buchungen und das aktuelle Jahr
+  ± 1. Jedes Jahr von `minYear` bis `maxYear` (1900–9999, s. DB-CHECK) ist per `isValidYear` planbar – auch Jahre
+  ohne Buchungen, damit historische Budgets nachtragbar sind; die Schreibwege lehnen Jahre außerhalb
+  dieser Spanne mit deutscher Meldung ab.
 - Statistiken (`totals`, `yearlyReport`, Budget-„ausgegeben“) zählen *wirksame* Beträge ohne Papierkorb – immer in Euro.
 
 ## Erweitern

@@ -15,7 +15,9 @@ Sources/App/
     ├── Dashboard/   Übersicht (Monat/Jahr)
     ├── Bookings/    Buchungen + Editor (inkl. Fremdwährung mit Kurs) + Papierkorb
     ├── Categories/  Kategorien + Stichwort-Regeln
-    ├── Budgets/     Monats- und Jahresansicht + Editor
+    ├── Budgets/     Monats- und Jahresansicht (nur ausgewählte Kategorien je Jahr,
+    │                „Ohne Budget“ zugeklappt) + Editor + Kategorie-Auswahl (BudgetCategoryPicker)
+    │                + Jahreswahl: Liste (Budget-/Buchungs-Jahre) und „Anderes Jahr …“ für jedes Jahr
     ├── Reports/     Jahresübersicht mit konfigurierbaren Tabs (alle / alle außer … / nur …)
     └── Help/        Hilfe: Datenort (+ „Datenort ändern“), Sicherungen, Datenbank-Import, App-Info
 ```

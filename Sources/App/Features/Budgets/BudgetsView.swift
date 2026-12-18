@@ -15,7 +15,10 @@ private func color(for status: BudgetStatus) -> Color {
     }
 }
 
-/// Budgets je Kategorie. Übriges Budget wird in den nächsten Monat desselben Jahres übertragen.
+/// Budgets je Kategorie – angezeigt werden nur die Kategorien, die für das gewählte Jahr
+/// ausdrücklich ein Budget haben (per „Kategorie hinzufügen“ oder „Übernehmen“ angelegt,
+/// per Papierkorb wieder entfernt). Übriges Budget wird in den nächsten Monat desselben
+/// Jahres übertragen. Kategorien mit Ausgaben ohne Budget stehen separat unter „Ohne Budget“.
 /// - Monat: Fortschritt je Kategorie für einen Monat.
 /// - Jahr:  verbleibendes Budget am Ende jedes Monats (inkl. Übertrag) für alle Monate auf einen Blick.
 struct BudgetsView: View {
@@ -23,15 +26,20 @@ struct BudgetsView: View {
     @State private var year = CalendarDate.today.year
     @State private var month = CalendarDate.today.month
     @State private var mode: BudgetMode = .month
+    /// Jahre mit Budgets plus aktuelles Jahr und seine Nachbarn (neueste zuerst).
+    @State private var years: [Int] = [CalendarDate.today.year]
     @State private var plan = BudgetPlan(year: CalendarDate.today.year, lines: [])
+    /// Ausgaben-Kategorien ohne Budget im gewählten Jahr (für den Auswahl-Dialog).
+    @State private var candidates: [BookingCategory] = []
     @State private var editing: BookingCategory?
+    @State private var removing: BookingCategory?
+    @State private var adding = false
     @State private var confirmCopy = false
+    @State private var showYearPrompt = false
     @State private var message: String?
-
-    private var yearOptions: [Int] {
-        let current = CalendarDate.today.year
-        return Array(Set([current - 1, current, current + 1, year])).sorted(by: >)
-    }
+    /// Ob die Sektion „Ohne Budget“ ausgeklappt ist (geklappt standardmäßig;
+    /// gemeinsamer Zustand für Monats- und Jahresansicht).
+    @State private var showUnbudgeted = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -41,9 +49,11 @@ struct BudgetsView: View {
                 }
                 .pickerStyle(.segmented).labelsHidden().frame(width: 160)
                 Picker("Jahr", selection: $year) {
-                    ForEach(yearOptions, id: \.self) { Text(String($0)).tag($0) }
+                    ForEach(years, id: \.self) { Text(String($0)).tag($0) }
                 }
                 .frame(width: 130)
+                Button { showYearPrompt = true } label: { Image(systemName: "calendar") }
+                    .help("Anderes Jahr wählen … (auch Jahre ohne Buchungen oder Budgets)")
                 if mode == .month {
                     Picker("Monat", selection: $month) {
                         ForEach(1...12, id: \.self) { Text(GermanMonths.names[$0 - 1]).tag($0) }
@@ -51,10 +61,17 @@ struct BudgetsView: View {
                     .frame(width: 190)
                 }
                 Spacer()
+                Button("Kategorie hinzufügen") { adding = true }
                 Button("Budgets von \(String(year - 1)) übernehmen") { confirmCopy = true }
             }
 
-            if mode == .month { monthView } else { yearView }
+            if plan.lines.isEmpty && plan.unbudgeted.isEmpty {
+                emptyView
+            } else if mode == .month {
+                monthView
+            } else {
+                yearView
+            }
         }
         .padding()
         .navigationTitle("Budgets")
@@ -62,6 +79,31 @@ struct BudgetsView: View {
         .onChange(of: year) { _, _ in load() }
         .sheet(item: $editing) { category in
             BudgetEditor(category: category, year: year)
+        }
+        .sheet(isPresented: $adding) {
+            BudgetCategoryPicker(year: year, candidates: candidates,
+                                 preselected: Set(plan.unbudgeted.map { $0.category.id }))
+        }
+        .sheet(isPresented: $showYearPrompt) {
+            PromptSheet(title: "Anderes Jahr wählen",
+                        label: "Jahr der Budgets (\(BudgetService.minYear)–\(BudgetService.maxYear)). Auch Jahre ohne Buchungen oder Budgets sind möglich – zum Nachtragen historischer Budgets.",
+                        initial: String(year),
+                        submitTitle: "Übernehmen") { text in
+                let clean = text.trimmingCharacters(in: .whitespaces)
+                guard let value = Int(clean), BudgetService.isValidYear(value) else {
+                    throw LedgerError.invalid("Bitte ein Jahr zwischen \(BudgetService.minYear) und \(BudgetService.maxYear) eingeben.")
+                }
+                year = value
+            }
+        }
+        .confirmationDialog("Budget „\(removing?.name ?? "")“ für \(year) entfernen?",
+                            isPresented: Binding(get: { removing != nil },
+                                                 set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible) {
+            Button("Entfernen", role: .destructive) { removeBudget() }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("Die Monatsbeträge entfallen in \(year). Budgets in anderen Jahren bleiben erhalten.")
         }
         .confirmationDialog("Budgets von \(String(year - 1)) nach \(String(year)) kopieren?", isPresented: $confirmCopy) {
             Button("Kopieren") { copyFromPreviousYear() }
@@ -72,6 +114,19 @@ struct BudgetsView: View {
         .errorAlert($message)
     }
 
+    // MARK: Leerer Zustand
+
+    private var emptyView: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Für \(year) gibt es noch keine Budgets.")
+                .foregroundStyle(.secondary)
+            Text("„Kategorie hinzufügen“ legt einzelne Kategorien an, „Budgets von \(String(year - 1)) übernehmen“ kopiert alle Kategorien des Vorjahres.")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 8)
+    }
+
     // MARK: Monatsansicht
 
     private var monthView: some View {
@@ -79,10 +134,19 @@ struct BudgetsView: View {
         return VStack(alignment: .leading, spacing: 10) {
             List {
                 ForEach(plan.lines) { line in
-                    monthRow(name: line.category.name, data: line.months[month - 1], category: line.category)
+                    monthRow(name: line.category.name, data: line.months[month - 1], line: line)
                 }
                 Section {
-                    monthRow(name: "Gesamt", data: total, category: nil).fontWeight(.semibold)
+                    monthRow(name: "Gesamt", data: total, line: nil).fontWeight(.semibold)
+                }
+                if !plan.unbudgeted.isEmpty {
+                    Section {
+                        DisclosureGroup("Ohne Budget (\(plan.unbudgeted.count))", isExpanded: $showUnbudgeted) {
+                            ForEach(plan.unbudgeted) { line in
+                                monthRow(name: line.category.name, data: line.months[month - 1], line: nil)
+                            }
+                        }
+                    }
                 }
             }
             Text("Verfügbar = Budget des Monats + Übertrag aus den Vormonaten. Am 1. Januar beginnt jede Kategorie wieder bei 0.")
@@ -90,7 +154,8 @@ struct BudgetsView: View {
         }
     }
 
-    private func monthRow(name: String, data: BudgetMonth, category: BookingCategory?) -> some View {
+    /// Eine Zeile der Monatsansicht. `line == nil` (Gesamt, Kategorien ohne Budget): nur Anzeige.
+    private func monthRow(name: String, data: BudgetMonth, line: BudgetLine?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(name)
@@ -100,9 +165,11 @@ struct BudgetsView: View {
                     .monospacedDigit()
                     .foregroundStyle(color(for: data.status))
                     .frame(width: 170, alignment: .trailing)
-                if let category {
-                    Button { editing = category } label: { Image(systemName: "pencil") }
+                if let line {
+                    Button { editing = line.category } label: { Image(systemName: "pencil") }
                         .buttonStyle(.borderless).help("Budget bearbeiten")
+                    Button { removing = line.category } label: { Image(systemName: "trash") }
+                        .buttonStyle(.borderless).help("Budget in \(year) entfernen")
                 }
             }
             ProgressView(value: min(data.fractionUsed, 1))
@@ -138,8 +205,12 @@ struct BudgetsView: View {
                             ForEach(0..<12, id: \.self) { remainingCell(line.months[$0]) }
                             MoneyText(cents: line.yearBudget, dashForZero: true)
                             MoneyText(cents: line.yearSpent, dashForZero: true)
-                            Button { editing = line.category } label: { Image(systemName: "pencil") }
-                                .buttonStyle(.borderless)
+                            HStack(spacing: 6) {
+                                Button { editing = line.category } label: { Image(systemName: "pencil") }
+                                    .buttonStyle(.borderless)
+                                Button { removing = line.category } label: { Image(systemName: "trash") }
+                                    .buttonStyle(.borderless).help("Budget in \(year) entfernen")
+                            }
                         }
                     }
                     Divider()
@@ -151,9 +222,37 @@ struct BudgetsView: View {
                         Text("")
                     }
                     .fontWeight(.semibold)
+                    if !plan.unbudgeted.isEmpty {
+                        Divider()
+                        GridRow {
+                            Button(action: { showUnbudgeted.toggle() }) {
+                                HStack(spacing: 4) {
+                                    Image(systemName: showUnbudgeted ? "chevron.down" : "chevron.right")
+                                        .font(.caption2.weight(.semibold))
+                                    Text("Ohne Budget (\(plan.unbudgeted.count))")
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .fontWeight(.semibold)
+                        }
+                        if showUnbudgeted {
+                            ForEach(plan.unbudgeted) { line in
+                                GridRow {
+                                    Text(line.category.name)
+                                    ForEach(0..<12, id: \.self) { spentCell(line.months[$0]) }
+                                    Text("–")
+                                        .foregroundStyle(.secondary)
+                                        .frame(maxWidth: .infinity, alignment: .trailing)
+                                    MoneyText(cents: line.yearSpent, dashForZero: true)
+                                        .foregroundStyle(.red)
+                                    Text("")
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            Text("Die Monatswerte zeigen das verbleibende Budget am Monatsende (inkl. Übertrag). Rot = überzogen.")
+            Text("Die Monatswerte zeigen das verbleibende Budget am Monatsende (inkl. Übertrag). Rot = überzogen. Unter „Ohne Budget“: Ausgaben ohne Budget, rot = gebuchter Betrag.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }
@@ -166,14 +265,38 @@ struct BudgetsView: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
+    /// Zelle der „Ohne Budget“-Sektion: der gebuchte Betrag des Monats (rot, wenn gebucht).
+    private func spentCell(_ data: BudgetMonth) -> some View {
+        Text(data.spent == 0 ? "–" : Money.format(data.spent, symbol: false))
+            .monospacedDigit()
+            .foregroundStyle(data.spent == 0 ? Color.secondary : Color.red)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
     // MARK: Laden und Aktionen
 
     private func load() {
         do {
             plan = try model.budgets.plan(year: year)
+            // Das aktuell gewählte Jahr steht immer in der Liste (auch bei freier Eingabe).
+            years = Array(Set(try model.budgets.budgetYears()).union([year])).sorted(by: >)
+            let budgeted = Set(plan.lines.map { $0.category.id })
+            candidates = try model.ledger.categories(kind: .expense, includeInactive: true)
+                .filter { !budgeted.contains($0.id) }
         } catch {
             message = error.localizedDescription
         }
+    }
+
+    private func removeBudget() {
+        guard let category = removing else { return }
+        do {
+            try model.budgets.removeBudget(categoryID: category.id, year: year)
+            model.didChange()
+        } catch {
+            message = error.localizedDescription
+        }
+        removing = nil
     }
 
     private func copyFromPreviousYear() {
