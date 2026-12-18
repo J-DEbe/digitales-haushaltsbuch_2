@@ -21,9 +21,28 @@ final class BudgetMathTests: XCTestCase {
     }
 
     func testOverspendingCanBeIgnoredForCarryOver() {
-        let months = BudgetService.rollover(budget: Array(repeating: 10000, count: 12), spent: padded([13000]), carryOverspend: false)
+        let months = BudgetService.rollover(budget: Array(repeating: 10000, count: 12), spent: padded([13000]),
+                                            policy: BudgetPolicy(carryOverspend: false))
         XCTAssertEqual(months[1].carryIn, 0)
         XCTAssertEqual(months[1].available, 10000)
+        // Übriges aus anderen Monaten wird (carryUnused an) trotzdem übertragen:
+        // Februar ist leer → 10000 übrig → März bekommt sie.
+        XCTAssertEqual(months[2].carryIn, 10000)
+    }
+
+    func testUnusedCarryCanBeSwitchedOff() {
+        // Wunschfall „nicht automatisch mehr": Übriges bleibt liegen, Überziehungen mindern weiter.
+        let months = BudgetService.rollover(budget: Array(repeating: 10000, count: 12), spent: padded([4000, 12000]),
+                                            policy: BudgetPolicy(carryUnused: false))
+        XCTAssertEqual(months[1].carryIn, 0)          // 6000 Übriges aus Januar werden NICHT übertragen
+        XCTAssertEqual(months[1].available, 10000)
+        XCTAssertEqual(months[2].carryIn, -2000)     // Überzug aus Februar mindert März (Standard an)
+    }
+
+    func testMonthsCanBeFullyIndependent() {
+        let months = BudgetService.rollover(budget: Array(repeating: 10000, count: 12), spent: padded([4000, 13000]),
+                                            policy: BudgetPolicy(carryUnused: false, carryOverspend: false))
+        for month in months { XCTAssertEqual(month.carryIn, 0) }
     }
 
     func testJanuaryAlwaysStartsAtZero() {
@@ -41,6 +60,31 @@ final class BudgetMathTests: XCTestCase {
         XCTAssertEqual(odd[0], 8333)
         XCTAssertEqual(odd[11], 8337)
         XCTAssertEqual(BudgetService.split(yearlyCents: 0), Array(repeating: 0, count: 12))
+    }
+
+    func testAdjustSpreadsBothWaysAndKeepsEveryCent() {
+        let months = Array(repeating: 10_000, count: 11)
+        // Zuschlag: 5000 über 11 Monate → je 454, Rest (6) im letzten Monat.
+        let up = BudgetService.adjust(months: months, by: 5000)
+        XCTAssertEqual(up.reduce(0, +), 110_000 + 5000)
+        XCTAssertEqual(up[0], 10_454)
+        XCTAssertEqual(up[10], 10_454 + 6)
+        // Kürzung: 5000 → je 454, Rest (6) in den ersten Monaten abgezogen.
+        let down = BudgetService.adjust(months: months, by: -5000)
+        XCTAssertEqual(down.reduce(0, +), 110_000 - 5000)
+        XCTAssertEqual(down[0], 10_000 - 455)   // Rest-Cents (11×454 = 4994, fehlen 6 → erste Monate)
+        XCTAssertEqual(down[1], 10_000 - 455)
+        // Leere Liste bleibt leer.
+        XCTAssertEqual(BudgetService.adjust(months: [], by: -100), [])
+    }
+
+    func testAdjustNeverGoesBelowZero() {
+        // Kürzen kann nicht, was die Monate nicht hergeben: nur so weit möglich.
+        let months = [100, 0, 0]
+        let result = BudgetService.adjust(months: months, by: -1000)
+        XCTAssertEqual(result, [0, 0, 0])
+        // Zuschlag auf leere Monate funktioniert ganz normal.
+        XCTAssertEqual(BudgetService.adjust(months: [0, 0], by: 500), [250, 250])
     }
 
     func testStatus() {

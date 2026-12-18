@@ -31,12 +31,15 @@ LedgerService(repository:rules:budgets:strategy:rateProvider:)
   knownPersons()  suggestedRate(for:date:)
   rules(kind:)  addRule  deleteRule  suggestCategory(description:kind:)
 
-BudgetService(budgets:ledger:carryOverspend:)
+BudgetService(budgets:ledger:defaultPolicy:)
   plan(year:) -> BudgetPlan      monthlyBudget(categoryID:year:)
   setBudget(categoryID:year:monthlyCents:)   copyBudgets(from:to:)
-  addBudgets(categoryIDs:year:seedFromYear:)   removeBudget(categoryID:year:)
+  addBudgets(categoryIDs:year:seedFromYear:policy:)   removeBudget(categoryID:year:)
   budgetYears()
-  static rollover(budget:spent:carryOverspend:)   static split(yearlyCents:)
+  policy(categoryID:year:) -> BudgetPolicy   setPolicy(categoryID:year:policy:)
+  overspentMonth(categoryID:year:month:) -> BudgetMonth?   overspendWarning(...) -> BudgetLine?
+  applyOverspend(categoryID:year:month:action:)   // .spreadOverrun / .increaseYearly(cents:)
+  static rollover(budget:spent:policy:)   static split(yearlyCents:)   static adjust(months:by:)
 ```
 
 **Die Datenhaltung muss diese Protokolle erfüllen** (`LedgerRepository`, `RuleRepository`, `BudgetRepository`).
@@ -53,7 +56,13 @@ Repositories enthalten *keine* Fachregeln, nur Speichern und Lesen.
   nicht um (`rate` ist dann der Einheitskurs). `Booking.euroCents` rechnet über den **gespeicherten** Kurs um –
   der Historienwert bleibt also auch dann gleich, wenn sich Kurse später ändern.
 - Budgetübertrag: Übriges wandert in den nächsten Monat **desselben Jahres**; am 1. Januar beginnt jede Kategorie bei 0.
-  `carryOverspend` (Standard `true`): Überziehungen mindern die Folgemonate; bei `false` wird nur Übriges übertragen.
+  Was übergeht, entscheidet die `BudgetPolicy` je Budget (Kategorie + Jahr): `carryUnused` (Übriges übertragen),
+  `carryOverspend` (Überziehungen mindern die Folgemonate), `warnOnOverspend` (Fenster nach einer Überziehung).
+  Standard (auch für Budgets ohne eigenen Eintrag): alles an. `policy`/`setPolicy` lesen/schreiben die Regeln.
+- **Überzüge auffangen:** `overspendWarning(categoryID:year:month:)` meldet den überzogenen Monat nur, wenn das
+  Budget warnen will; `overspentMonth` meldet ihn immer. `applyOverspend` wirkt nur auf die Folgemonate:
+  `.spreadOverrun` verteilt den Überzug gleichmäßig (scheitert, wenn die Folgemonate zu klein sind),
+  `.increaseYearly(cents:)` erhöht sie um den Betrag; beide nutzen `adjust(months:by:)` (nie unter 0, Cent-Reste verteilt).
 - **Budgets je Jahr auswählen:** Eine Kategorie ist für ein Jahr budgetiert, genau wenn Budgetzeilen dafür existieren.
   `plan(year:)` liefert nur diese Kategorien in `lines`; Kategorien mit Ausgaben ohne Budget wandern nach
   `BudgetPlan.unbudgeted` (die Ansicht zeigt sie separat). `addBudgets(categoryIDs:year:seedFromYear:)` legt sie an

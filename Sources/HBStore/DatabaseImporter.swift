@@ -184,6 +184,20 @@ extension DatabaseManager {
                     """, [categoryID, budget.year, budget.month, budget.cents])
             }
 
+            // Übertrags-Regeln: vorhandene (Kategorie, Jahr) im Ziel bleiben, fehlende werden ergänzt.
+            let sourcePolicies = try source.database.query("""
+                SELECT category_id, year, carry_unused, carry_overspend, warn_on_overspend FROM budget_policies
+                """) {
+                (categoryID: $0.int(0), year: Int($0.int(1)), carryUnused: $0.int(2), carryOverspend: $0.int(3), warn: $0.int(4))
+            }
+            for policy in sourcePolicies {
+                guard let categoryID = idMap[policy.categoryID] else { continue }
+                try database.run("""
+                    INSERT OR IGNORE INTO budget_policies(category_id, year, carry_unused, carry_overspend, warn_on_overspend)
+                    VALUES(?, ?, ?, ?, ?)
+                    """, [categoryID, policy.year, policy.carryUnused, policy.carryOverspend, policy.warn])
+            }
+
             return DatabaseImportReport(bookingsImported: bookingsImported, bookingsSkipped: bookingsSkipped,
                                         categoriesAdded: categoriesAdded, rulesAdded: rulesAdded, budgetsAdded: budgetsAdded)
         }

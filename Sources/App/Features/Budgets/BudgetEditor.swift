@@ -12,6 +12,9 @@ struct BudgetEditor: View {
     @State private var monthTexts: [String] = Array(repeating: "", count: 12)
     @State private var yearlyText = ""
     @State private var errorMessage: String?
+    @State private var carryUnused = BudgetPolicy.standard.carryUnused
+    @State private var carryOverspend = BudgetPolicy.standard.carryOverspend
+    @State private var warnOnOverspend = BudgetPolicy.standard.warnOnOverspend
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -28,6 +31,11 @@ struct BudgetEditor: View {
                         TextField(GermanMonths.names[index], text: $monthTexts[index], prompt: Text("0,00"))
                     }
                 }
+                Section("Übertrags-Regeln") {
+                    Toggle("Übriges auf den Folgemonat übertragen", isOn: $carryUnused)
+                    Toggle("Überziehungen auf den Folgemonate übertragen", isOn: $carryOverspend)
+                    Toggle("Warnen, wenn ein Monat überzogen wird", isOn: $warnOnOverspend)
+                }
             }
             .formStyle(.grouped)
 
@@ -42,7 +50,7 @@ struct BudgetEditor: View {
             }
             .padding(20)
         }
-        .frame(width: 440, height: 640)
+        .frame(width: 440, height: 720)
         .onAppear(perform: load)
     }
 
@@ -54,6 +62,10 @@ struct BudgetEditor: View {
         do {
             let months = try model.budgets.monthlyBudget(categoryID: category.id, year: year)
             monthTexts = months.map { $0 == 0 ? "" : Money.format($0, symbol: false) }
+            let policy = try model.budgets.policy(categoryID: category.id, year: year)
+            carryUnused = policy.carryUnused
+            carryOverspend = policy.carryOverspend
+            warnOnOverspend = policy.warnOnOverspend
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -74,6 +86,10 @@ struct BudgetEditor: View {
         do {
             let cents = try monthTexts.map { try Money.parse($0.isEmpty ? "0" : $0) }
             try model.budgets.setBudget(categoryID: category.id, year: year, monthlyCents: cents)
+            try model.budgets.setPolicy(categoryID: category.id, year: year,
+                                        policy: BudgetPolicy(carryUnused: carryUnused,
+                                                             carryOverspend: carryOverspend,
+                                                             warnOnOverspend: warnOnOverspend))
             model.didChange()
             dismiss()
         } catch {

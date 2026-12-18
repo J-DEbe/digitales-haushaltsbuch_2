@@ -1,8 +1,12 @@
 # Digitales Haushaltsbuch (SwiftUI)
 
 Lokales Haushaltsbuch für den Mac. Einnahmen und Ausgaben erfassen, nach Monat/Jahr auswerten,
-pro Jahr nur die ausgewählten Kategorien budgetieren (Übertrag je Monat, jedes Jahr separat ansehbar,
-historische Budgets jederzeit nachtragbar).
+pro Jahr nur die ausgewählten Kategorien budgetieren (Übertrag je Monat nach den Regeln des
+jeweiligen Budgets einstellbar, Überzüge lassen sich mit einem Fenster ausgleichen – verteilt,
+Jahresbudget erhöhen oder manuell; jedes Jahr separat ansehbar, historische Budgets jederzeit
+nachtragbar).
+Die Auswertungen zeigen jeden konfigurierbaren Tab als Tabelle oder als Liniendiagramm
+(Monatsverlauf oder alle Jahre, jeweils mit Prognose bis Jahresende bzw. ins nächste Jahr).
 Buchungen können auch in Fremdwährungen (z. B. USD) mit eigenem
 Wechselkurs erfasst werden – alle Statistiken bleiben in Euro. Alles liegt in einer SQLite-Datei
 auf Ihrem Mac, ohne Cloud und ohne Fremdbibliotheken.
@@ -70,7 +74,7 @@ für den Entwickler: [Docs/UPDATES.md](Docs/UPDATES.md)
 
 ## Noch nicht enthalten
 
-CSV/Excel-Import/-Export, Erstattungen („Kinder“ einer Einnahme), Konten, Diagramme, Einstellungsdialog,
+CSV/Excel-Import/-Export, Erstattungen („Kinder“ einer Einnahme), Konten, Einstellungsdialog,
 signierte App, automatischer Wechselkurs-Abruf (Kurse werden aktuell im Buchungs-Dialog eingegeben).
 Eine bestehende Datenbank Datei importieren ist möglich (siehe „Daten“ oben).
 Für Erstattungen und Konten ist die Datenbank vorbereitet (siehe Docs/DATABASE.md, „Geplante Erweiterungen“).

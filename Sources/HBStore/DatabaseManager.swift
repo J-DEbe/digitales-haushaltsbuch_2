@@ -106,6 +106,7 @@ public final class DatabaseManager {
             // Reihenfolge wegen der Fremdschlüssel (RESTRICT): Kinder zuerst, dann Eltern.
             // Die Stichwort-Regeln verschwinden automatisch mit den Kategorien (CASCADE).
             try database.exec("DELETE FROM budgets")
+            try database.exec("DELETE FROM budget_policies")
             try database.exec("DELETE FROM transactions")
             try database.exec("DELETE FROM categories")
             // Einstellungen zurück auf die Startwerte (wie bei einer frischen Datenbank).

@@ -18,6 +18,7 @@ struct BookingsView: View {
     @State private var totals = Totals()
     @State private var selection: Booking.ID?
     @State private var editor: EditorRequest?
+    @State private var overspend: OverspendInfo?
     @State private var message: String?
 
     var body: some View {
@@ -72,9 +73,31 @@ struct BookingsView: View {
             BookingEditor(booking: request.booking) { saved in
                 year = saved.date.year
                 month = saved.date.month
+                checkOverspend(saved)
             }
         }
+        .sheet(item: $overspend) { info in
+            OverspendSheet(info: info)
+        }
         .errorAlert($message)
+    }
+
+    /// Nach jeder gespeicherten Buchung: liegt die Kategorie über Budget, öffnet das
+    /// Fenster „Wie soll mit dem Überzug umgegangen werden?“ (je Budget abschaltbar,
+    /// siehe Budget-Editor). Erscheint einen Takt später, damit das Editor-Fenster
+    /// sich zuerst schließen kann.
+    private func checkOverspend(_ saved: BookingDraft) {
+        guard saved.kind == .expense else { return }
+        do {
+            guard let line = try model.budgets.overspendWarning(categoryID: saved.categoryID,
+                                                                year: saved.date.year,
+                                                                month: saved.date.month) else { return }
+            let info = OverspendInfo(category: line.category, year: saved.date.year, month: saved.date.month,
+                                     data: line.months[saved.date.month - 1], months: line.months)
+            DispatchQueue.main.async { overspend = info }
+        } catch {
+            message = error.localizedDescription
+        }
     }
 
     private var header: some View {

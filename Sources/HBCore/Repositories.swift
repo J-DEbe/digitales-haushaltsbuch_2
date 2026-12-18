@@ -55,16 +55,38 @@ public struct BudgetEntry: Hashable, Sendable {
     }
 }
 
+/// Gespeicherte Übertrags-Regeln eines Budgets (Kategorie + Jahr).
+public struct BudgetPolicyEntry: Hashable, Sendable {
+    public let categoryID: Int64
+    public let year: Int
+    public let policy: BudgetPolicy
+
+    public init(categoryID: Int64, year: Int, policy: BudgetPolicy) {
+        self.categoryID = categoryID
+        self.year = year
+        self.policy = policy
+    }
+}
+
 public protocol BudgetRepository {
     func budgets(year: Int) throws -> [BudgetEntry]
     /// Ersetzt die 12 Monatsbudgets jeder genannten Kategorie – alles in einer Transaktion.
     func saveBudgets(year: Int, monthlyCentsByCategory: [Int64: [Int]]) throws
     /// Budgets einer Kategorie auf eine andere umhängen: gleiche Monate werden addiert
-    /// (nichts geht verloren), danach gehört die Quelle keine Budgets mehr.
+    /// (nichts geht verloren), danach gehört die Quelle keine Budgets mehr. Die
+    /// Übertrags-Regeln wandern mit, sofern die Ziel-Kategorie keine eigenen hat.
     func reassignBudgets(from sourceID: Int64, to targetID: Int64) throws
     /// Jahre, für die überhaupt Budgetzeilen existieren, neueste zuerst.
     /// Eine Kategorie gilt als budgetiert für ein Jahr, genau wenn für sie Zeilen existieren.
     func years() throws -> [Int]
     /// Entfernt alle Monatsbudgets einer Kategorie in einem Jahr. Andere Jahre bleiben unberührt.
     func deleteBudgets(categoryID: Int64, year: Int) throws
+
+    // Übertrags-Regeln je Budget (fehlende Einträge = Standard-Regeln, siehe `BudgetPolicy`)
+    /// Explizit gespeicherte Regeln für alle Budgets eines Jahres.
+    func policies(year: Int) throws -> [BudgetPolicyEntry]
+    /// Legt oder ersetzt die Regeln eines Budgets an.
+    func savePolicy(categoryID: Int64, year: Int, policy: BudgetPolicy) throws
+    /// Entfernt die Regeln eines Budgets; andere Jahre bleiben unberührt.
+    func deletePolicy(categoryID: Int64, year: Int) throws
 }

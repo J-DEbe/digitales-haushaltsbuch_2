@@ -26,6 +26,7 @@ enum Migrations {
         Migration(version: 4, name: "Budgets", sql: v4),
         Migration(version: 5, name: "Person je Buchung („Wer?“)", sql: v5),
         Migration(version: 6, name: "Fremdwährungen mit Wechselkurs je Buchung", sql: v6),
+        Migration(version: 7, name: "Übertrags-Regeln je Budget", sql: v7),
     ]
 
     static let v1 = """
@@ -148,6 +149,27 @@ enum Migrations {
            CAST((amount_cents * rate_ppm + 500000) / 1000000 AS INTEGER) AS effective_cents
     FROM transactions
     WHERE deleted_at IS NULL;
+    """
+
+    /// Übertrags-Regeln je Budget (Kategorie + Jahr): Was ein Monat übrig lässt oder zu viel
+    /// ausgibt, darf automatisch in den Folgemonat übergehen – und ob eine Überziehung warnt.
+    /// Fehlende Zeilen bedeuten „Standard-Regeln“ (alles an, siehe HBCore `BudgetPolicy`).
+    static let v7 = """
+    CREATE TABLE budget_policies(
+        category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE RESTRICT,
+        year INTEGER NOT NULL CHECK(year BETWEEN 1900 AND 9999),
+        carry_unused INTEGER NOT NULL DEFAULT 1 CHECK(carry_unused IN (0, 1)),
+        carry_overspend INTEGER NOT NULL DEFAULT 1 CHECK(carry_overspend IN (0, 1)),
+        warn_on_overspend INTEGER NOT NULL DEFAULT 1 CHECK(warn_on_overspend IN (0, 1)),
+        PRIMARY KEY(category_id, year)) WITHOUT ROWID;
+    DROP TRIGGER trg_categories_delete;
+    CREATE TRIGGER trg_categories_delete BEFORE DELETE ON categories
+    BEGIN
+        SELECT RAISE(ABORT, 'Kategorie wird noch verwendet')
+        WHERE EXISTS (SELECT 1 FROM transactions WHERE category_id = OLD.id)
+           OR EXISTS (SELECT 1 FROM budgets WHERE category_id = OLD.id)
+           OR EXISTS (SELECT 1 FROM budget_policies WHERE category_id = OLD.id);
+    END;
     """
 }
 

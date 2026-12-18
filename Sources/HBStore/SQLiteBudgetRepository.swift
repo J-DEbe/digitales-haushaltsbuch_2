@@ -36,6 +36,13 @@ final class SQLiteBudgetRepository: BudgetRepository {
                 DO UPDATE SET amount_cents = amount_cents + excluded.amount_cents
                 """, [targetID, sourceID])
             try db.run("DELETE FROM budgets WHERE category_id = ?", [sourceID])
+            // Übertrags-Regeln wandern mit – nur wenn die Ziel-Kategorie für das Jahr
+            // keine eigenen hat (OR IGNORE überspringt bestehende Ziel-Zeilen).
+            try db.run("""
+                INSERT OR IGNORE INTO budget_policies(category_id, year, carry_unused, carry_overspend, warn_on_overspend)
+                SELECT ?, year, carry_unused, carry_overspend, warn_on_overspend FROM budget_policies WHERE category_id = ?
+                """, [targetID, sourceID])
+            try db.run("DELETE FROM budget_policies WHERE category_id = ?", [sourceID])
         }
     }
 
@@ -45,5 +52,29 @@ final class SQLiteBudgetRepository: BudgetRepository {
 
     func deleteBudgets(categoryID: Int64, year: Int) throws {
         try db.run("DELETE FROM budgets WHERE category_id = ? AND year = ?", [categoryID, year])
+    }
+
+    func policies(year: Int) throws -> [BudgetPolicyEntry] {
+        try db.query("""
+            SELECT category_id, carry_unused, carry_overspend, warn_on_overspend
+            FROM budget_policies WHERE year = ?
+            """, [year]) { row in
+            BudgetPolicyEntry(categoryID: row.int(0), year: year,
+                              policy: BudgetPolicy(carryUnused: row.int(1) == 1,
+                                                   carryOverspend: row.int(2) == 1,
+                                                   warnOnOverspend: row.int(3) == 1))
+        }
+    }
+
+    func savePolicy(categoryID: Int64, year: Int, policy: BudgetPolicy) throws {
+        try db.run("""
+            INSERT OR REPLACE INTO budget_policies(category_id, year, carry_unused, carry_overspend, warn_on_overspend)
+            VALUES(?, ?, ?, ?, ?)
+            """, [categoryID, year, policy.carryUnused ? 1 : 0, policy.carryOverspend ? 1 : 0,
+                  policy.warnOnOverspend ? 1 : 0])
+    }
+
+    func deletePolicy(categoryID: Int64, year: Int) throws {
+        try db.run("DELETE FROM budget_policies WHERE category_id = ? AND year = ?", [categoryID, year])
     }
 }

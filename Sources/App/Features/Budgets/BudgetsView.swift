@@ -149,7 +149,7 @@ struct BudgetsView: View {
                     }
                 }
             }
-            Text("Verfügbar = Budget des Monats + Übertrag aus den Vormonaten. Am 1. Januar beginnt jede Kategorie wieder bei 0.")
+            Text("Verfügbar = Budget des Monats + Übertrag aus den Vormonaten. Welche Beträge übergehen, legt die Übertrags-Regel des Budgets fest (Stift-Symbol im Budget). Am 1. Januar beginnt jede Kategorie wieder bei 0.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }

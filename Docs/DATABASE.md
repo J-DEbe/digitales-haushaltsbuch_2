@@ -11,6 +11,7 @@ Wer von außen Daten liest oder schreibt, hält sich an dieses Dokument.
 | `transactions` | `id`, `date` (`YYYY-MM-DD`), `amount_cents` (> 0), `type`, `category_id`, `description`, `person` („Wer?“, optional, Standard `''`), `currency` (ISO-4217, Standard `'EUR'`), `rate_ppm` (Wechselkurs-Schnappschuss, Standard `1000000`), `created_at`, `updated_at`, `deleted_at` (Papierkorb) |
 | `category_rules` | Stichwort → Kategorie für die automatische Zuordnung |
 | `budgets` | je (`category_id`, `year`, `month`) ein Betrag in Cent (≥ 0). **Eine Kategorie gilt als budgetiert für ein Jahr, genau wenn für sie (`category_id`, `year`)-Zeilen existieren** – Auswahl der App („Kategorie hinzufügen“/„Übernehmen“ legt Zeilen an, „Entfernen“ löscht sie wieder, andere Jahre bleiben). Zeilen mit `0` sind erlaubt (ausgewählt, aber noch ohne Betrag). |
+| `budget_policies` | Übertrags-Regeln je Budget (PK `category_id`, `year`): `carry_unused`, `carry_overspend`, `warn_on_overspend` (0/1). **Fehlende Zeile = Standard-Regeln** (alle drei an, s. HBCore `BudgetPolicy`). Gehört zu `budgets` wie ein Attribut: wird mit den Budgets einer Kategorie-/Jahr-Kombination gesetzt und wieder entfernt. |
 | `settings`, `schema_migrations` | Einstellungen, Versionsstand des Schemas. Bekannte `settings`-Schlüssel: `currency`, `fiscal_year_start_month` und `report_tabs` (JSON-Liste der Auswertungs-Tabs: `id`, `name`, `scope` – Kategorie-Auswahl je Tab; verwaltet von der App, nicht editieren) |
 | **View `v_effective`** | wirksame Buchungen: ohne Papierkorb, mit `effective_cents` (Betrag in **Euro**, über den je Buchung gespeicherten Kurs umgerechnet). **Alle Statistiken lesen diese View.** |
 
@@ -29,9 +30,10 @@ Gilt auch dann, wenn ein anderes Programm hineinschreibt und Fremdschlüssel **n
 | Betrag ≤ 0 | CHECK |
 | ungültiges Datum („gestern“, 30.02., Monat 13) | CHECK |
 | Buchung auf nicht vorhandener Kategorie oder Ausgabe auf einer Einnahmen-Kategorie | Trigger |
-| Löschen einer Kategorie, die Buchungen oder Budgets hat | Trigger |
+| Löschen einer Kategorie, die Buchungen, Budgets oder Übertrags-Regeln hat | Trigger |
 | Ändern der Art einer benutzten Kategorie | Trigger |
 | Budget mit Monat außerhalb 1–12 oder negativem Betrag | CHECK |
+| Übertrags-Regel außerhalb 0/1 oder Jahr außerhalb 1900–9999 | CHECK |
 | Währungscode, der kein ISO-4217-Code ist (nur Großbuchstaben, genau 3) | CHECK |
 | Wechselkurs außerhalb 1 … 100 000 000 ppm (0,000001 … 100 € je 1 Einheit) | CHECK |
 
@@ -43,13 +45,14 @@ Stichwort-Regeln verschwinden automatisch mit der Kategorie (`ON DELETE CASCADE`
 setzt das so um: Vor dem Löschen werden alle Verweise auf eine Zielkategorie umgehängt –
 Buchungen (einschließlich Papierkorb) ändern `category_id` und `updated_at`, Monatsbudgets
 werden per SQLite-Upsert zu den Budgets der Zielkategorie **addiert** – und erst danach
-gelöscht. Externe Werkzeuge sollten dieselbe Reihenfolge einhalten.
+gelöscht. Übertrags-Regeln (`budget_policies`) wandern mit, sofern die Zielkategorie im
+jeweiligen Jahr keine eigenen hat. Externe Werkzeuge sollten dieselbe Reihenfolge einhalten.
 
 ## Alles löschen („Von vorn beginnen")
 
 Die App kann sämtliche Daten auf einmal entfernen und startet danach so leer wie eine frische
 Installation. Auch hier gilt dieselbe Reihenfolge (Kinder zuerst, wegen der Fremdschlüssel):
-`budgets` → `transactions` → `categories` (Stichwort-Regeln per `ON DELETE CASCADE`) →
+`budgets` → `budget_policies` → `transactions` → `categories` (Stichwort-Regeln per `ON DELETE CASCADE`) →
 `settings` (zurück auf die Startwerte `currency='EUR'`, `fiscal_year_start_month='1'`).
 Alles läuft in einer Transaktion; vorher sichert die App die Datenbank in einen vom Nutzer
 gewählten Ordner (`vor-dem-Neustart-….sqlite`), von dem aus sich per Import wiederherstellen lässt.

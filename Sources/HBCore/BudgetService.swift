@@ -6,6 +6,27 @@ public enum BudgetStatus: Sendable {
     case over      // überschritten
 }
 
+/// Wie ein Budget seine Monate verbindet – je Budget (Kategorie + Jahr) frei wählbar.
+/// Alle drei Regeln sind unabhängig; Standard ist durchgängig „an“ (das Verhalten von heute).
+public struct BudgetPolicy: Equatable, Hashable, Sendable {
+    /// Übriges Budget wandert in den nächsten Monat (sonst bleibt es liegen und wird nicht übertragen).
+    public var carryUnused: Bool
+    /// Überziehungen mindern die Folgemonate (sonst steht jeder Monat für sich).
+    public var carryOverspend: Bool
+    /// Ein Speichern einer Buchung, die den Monat überzieht, öffnet das Fenster
+    /// „Wie soll mit dem Überzug umgegangen werden?“ (abschaltbar je Budget).
+    public var warnOnOverspend: Bool
+
+    public init(carryUnused: Bool = true, carryOverspend: Bool = true, warnOnOverspend: Bool = true) {
+        self.carryUnused = carryUnused
+        self.carryOverspend = carryOverspend
+        self.warnOnOverspend = warnOnOverspend
+    }
+
+    /// Regeln ohne eigenen Eintrag: alles an (Standard für bestehende Budgets).
+    public static let standard = BudgetPolicy()
+}
+
 /// Ein Monat einer Kategorie – mit Übertrag aus den Vormonaten desselben Jahres.
 public struct BudgetMonth: Equatable, Sendable {
     public let month: Int       // 1...12
@@ -83,13 +104,15 @@ public struct BudgetPlan: Sendable {
 
 /// Jahresbudgets je Kategorie, aufgeteilt auf Monate, mit Übertrag innerhalb des Jahres.
 ///
-/// Regel: Was in einem Monat übrig bleibt, steht im nächsten Monat zusätzlich zur Verfügung.
-/// Am 1. Januar beginnt jede Kategorie wieder bei 0 – es gibt keinen Übertrag ins nächste Jahr.
-/// `carryOverspend`: Überziehungen mindern die Folgemonate (Standard). Bei `false` wird nur Übriges übertragen.
+/// Regel: Was in einem Monat übrig bleibt oder fehlt, kann in den Folgemonat übergehen –
+/// oder auch nicht; das entscheidet die `BudgetPolicy` jedes Budgets (siehe `BudgetService.init`
+/// für den Standard von Budgets ohne eigenen Eintrag). Am 1. Januar beginnt jede Kategorie
+/// wieder bei 0 – es gibt keinen Übertrag ins nächste Jahr.
 public final class BudgetService {
     private let budgetRepository: BudgetRepository
     private let ledgerRepository: LedgerRepository
-    private let carryOverspend: Bool
+    /// Regeln für Budgets, die keine eigenen haben.
+    private let defaultPolicy: BudgetPolicy
 
     /// Jahre, die die Datenbank für Budgets zulässt (CHECK in Migration 4).
     public static let minYear = 1900
@@ -99,16 +122,16 @@ public final class BudgetService {
     /// auch Jahre ohne Buchungen oder Budgets (z. B. zum Nachtragen historischer Budgets).
     public static func isValidYear(_ year: Int) -> Bool { (minYear...maxYear).contains(year) }
 
-    public init(budgets: BudgetRepository, ledger: LedgerRepository, carryOverspend: Bool = true) {
+    public init(budgets: BudgetRepository, ledger: LedgerRepository, defaultPolicy: BudgetPolicy = .standard) {
         self.budgetRepository = budgets
         self.ledgerRepository = ledger
-        self.carryOverspend = carryOverspend
+        self.defaultPolicy = defaultPolicy
     }
 
     // MARK: Reine Rechenfunktionen (ohne Datenbank, leicht zu testen)
 
-    /// Rechnet zwölf Monate mit Übertrag durch.
-    public static func rollover(budget: [Int], spent: [Int], carryOverspend: Bool = true) -> [BudgetMonth] {
+    /// Rechnet zwölf Monate mit Übertrag durch; was über- oder untergeht, folgt der `policy`.
+    public static func rollover(budget: [Int], spent: [Int], policy: BudgetPolicy = .standard) -> [BudgetMonth] {
         var months: [BudgetMonth] = []
         var carry = 0
         for index in 0..<12 {
@@ -117,7 +140,11 @@ public final class BudgetService {
                                     carryIn: carry,
                                     spent: index < spent.count ? spent[index] : 0)
             months.append(month)
-            carry = carryOverspend ? month.remaining : max(0, month.remaining)
+            if month.remaining >= 0 {
+                carry = policy.carryUnused ? month.remaining : 0
+            } else {
+                carry = policy.carryOverspend ? month.remaining : 0
+            }
         }
         return months
     }
@@ -130,10 +157,40 @@ public final class BudgetService {
         return months
     }
 
+    /// Verteilt `delta` gleichmäßig auf die Monatsbeträge (negativ = kürzen); beim Zuschlag
+    /// landet der Cent-Rest im letzten Monat, beim Kürzen in den ersten Monaten. Ergebnisse
+    /// werden nie unter 0; ein negatives `delta`, das nicht vollständig verteilt werden kann,
+    /// kürzt so weit wie möglich (der Aufrufer erkennt den Rest an der Summe).
+    public static func adjust(months: [Int], by delta: Int) -> [Int] {
+        guard !months.isEmpty else { return [] }
+        var result = months
+        if delta >= 0 {
+            let base = delta / months.count
+            result = months.map { $0 + base }
+            result[months.count - 1] += delta - base * months.count
+            return result
+        }
+        var toRemove = -delta
+        var active = Array(0..<months.count).filter { months[$0] > 0 }
+        while toRemove > 0 && !active.isEmpty {
+            let share = max(1, toRemove / active.count)
+            for index in active {
+                let cut = min(result[index], share, toRemove)
+                result[index] -= cut
+                toRemove -= cut
+                if toRemove == 0 { break }
+            }
+            active = active.filter { result[$0] > 0 }
+        }
+        return result
+    }
+
     // MARK: Lesen
 
     /// Der Plan für ein Jahr: nur Kategorien mit Budgetzeilen (ausdrücklich ausgewählt).
     /// Kategorien mit Ausgaben ohne Budget wandern nach `unbudgeted`.
+    /// Jedes Budget überträgt nach seinen eigenen Regeln (`policy(categoryID:year:)`),
+    /// Kategorien ohne eigenen Eintrag nach `defaultPolicy`.
     public func plan(year: Int) throws -> BudgetPlan {
         let categories = try ledgerRepository.categories(kind: .expense, includeInactive: true)
         var budgetByCategory: [Int64: [Int]] = [:]
@@ -142,6 +199,8 @@ public final class BudgetService {
             months[entry.month - 1] = entry.cents
             budgetByCategory[entry.categoryID] = months
         }
+        var policyByCategory: [Int64: BudgetPolicy] = [:]
+        for entry in try budgetRepository.policies(year: year) { policyByCategory[entry.categoryID] = entry.policy }
         var spentByCategory: [Int64: [Int]] = [:]
         for sum in try ledgerRepository.monthlySums(year: year) where sum.kind == .expense && (1...12).contains(sum.month) {
             var months = spentByCategory[sum.categoryID] ?? Array(repeating: 0, count: 12)
@@ -155,10 +214,11 @@ public final class BudgetService {
             let spent = spentByCategory[category.id]
             if let budget {
                 lines.append(BudgetLine(category: category,
-                                        months: Self.rollover(budget: budget, spent: spent ?? [], carryOverspend: carryOverspend)))
+                                        months: Self.rollover(budget: budget, spent: spent ?? [],
+                                                              policy: policyByCategory[category.id] ?? defaultPolicy)))
             } else if let spent {
                 unbudgeted.append(BudgetLine(category: category,
-                                             months: Self.rollover(budget: [], spent: spent, carryOverspend: carryOverspend)))
+                                             months: Self.rollover(budget: [], spent: spent, policy: defaultPolicy)))
             }
         }
         func byName(_ a: BudgetLine, _ b: BudgetLine) -> Bool {
@@ -190,23 +250,28 @@ public final class BudgetService {
 
     // MARK: Schreiben
 
-    public func setBudget(categoryID: Int64, year: Int, monthlyCents: [Int]) throws {
+    private func validate(categoryID: Int64, year: Int) throws {
         guard Self.isValidYear(year) else { throw LedgerError.invalid("Das Jahr muss zwischen \(Self.minYear) und \(Self.maxYear) liegen.") }
-        guard monthlyCents.count == 12 else { throw LedgerError.invalid("Ein Budget braucht genau 12 Monatswerte.") }
-        guard monthlyCents.allSatisfy({ $0 >= 0 }) else { throw LedgerError.invalid("Budgets dürfen nicht negativ sein.") }
         let categories = try ledgerRepository.categories(kind: .expense, includeInactive: true)
         guard categories.contains(where: { $0.id == categoryID }) else {
             throw LedgerError.invalid("Budgets gibt es nur für Ausgaben-Kategorien.")
         }
+    }
+
+    public func setBudget(categoryID: Int64, year: Int, monthlyCents: [Int]) throws {
+        try validate(categoryID: categoryID, year: year)
+        guard monthlyCents.count == 12 else { throw LedgerError.invalid("Ein Budget braucht genau 12 Monatswerte.") }
+        guard monthlyCents.allSatisfy({ $0 >= 0 }) else { throw LedgerError.invalid("Budgets dürfen nicht negativ sein.") }
         try budgetRepository.saveBudgets(year: year, monthlyCentsByCategory: [categoryID: monthlyCents])
     }
 
     /// Legt den genannten Kategorien das Budget für `year` an. Die Monatsbeträge werden aus den
     /// Zeilen von `seedFromYear` (meist das Vorjahr) je Monat übernommen, sonst sind es 0.
+    /// `policy` setzt die Übertrags-Regeln aller neuen Budgets (ohne Merge mit dem Seed-Jahr).
     /// Kategorien, die für `year` schon Zeilen haben, werden übersprungen.
     /// Gibt die Zahl der wirklich angelegten Kategorien zurück.
     @discardableResult
-    public func addBudgets(categoryIDs: [Int64], year: Int, seedFromYear: Int? = nil) throws -> Int {
+    public func addBudgets(categoryIDs: [Int64], year: Int, seedFromYear: Int? = nil, policy: BudgetPolicy? = nil) throws -> Int {
         guard Self.isValidYear(year) else { throw LedgerError.invalid("Das Jahr muss zwischen \(Self.minYear) und \(Self.maxYear) liegen.") }
         let categories = try ledgerRepository.categories(kind: .expense, includeInactive: true)
         for id in categoryIDs where !categories.contains(where: { $0.id == id }) {
@@ -228,19 +293,23 @@ public final class BudgetService {
         }
         guard !toAdd.isEmpty else { return 0 }
         try budgetRepository.saveBudgets(year: year, monthlyCentsByCategory: toAdd)
+        if let policy {
+            for id in toAdd.keys { try budgetRepository.savePolicy(categoryID: id, year: year, policy: policy) }
+        }
         return toAdd.count
     }
 
-    /// Entfernt das Budget einer Kategorie für ein Jahr (andere Jahre bleiben unberührt).
+    /// Entfernt das Budget einer Kategorie für ein Jahr (andere Jahre bleiben unberührt),
+    /// inkl. ihrer Übertrags-Regeln.
     public func removeBudget(categoryID: Int64, year: Int) throws {
-        let categories = try ledgerRepository.categories(kind: .expense, includeInactive: true)
-        guard categories.contains(where: { $0.id == categoryID }) else {
-            throw LedgerError.invalid("Budgets gibt es nur für Ausgaben-Kategorien.")
-        }
+        try validate(categoryID: categoryID, year: year)
         try budgetRepository.deleteBudgets(categoryID: categoryID, year: year)
+        try budgetRepository.deletePolicy(categoryID: categoryID, year: year)
     }
 
     /// Kopiert alle Budgets von `source` nach `target` (vorhandene Werte dieser Kategorien werden ersetzt).
+    /// Die Übertrags-Regeln wandern mit: kopierte Kategorien übernehmen die Regeln des Quelljahres
+    /// (ohne eigene Zeile dort den Standard) – alte Ziel-Regeln derselben Kategorie entfallen.
     /// Gibt die Zahl der kopierten Kategorien zurück.
     @discardableResult
     public func copyBudgets(from source: Int, to target: Int) throws -> Int {
@@ -253,6 +322,90 @@ public final class BudgetService {
         }
         guard !byCategory.isEmpty else { throw LedgerError.invalid("Für \(source) sind keine Budgets vorhanden.") }
         try budgetRepository.saveBudgets(year: target, monthlyCentsByCategory: byCategory)
+        var policiesByCategory: [Int64: BudgetPolicy] = [:]
+        for entry in try budgetRepository.policies(year: source) where byCategory[entry.categoryID] != nil {
+            policiesByCategory[entry.categoryID] = entry.policy
+        }
+        for categoryID in byCategory.keys {
+            try budgetRepository.deletePolicy(categoryID: categoryID, year: target)
+            if let policy = policiesByCategory[categoryID] {
+                try budgetRepository.savePolicy(categoryID: categoryID, year: target, policy: policy)
+            }
+        }
         return byCategory.count
+    }
+
+    // MARK: Übertrags-Regeln je Budget
+
+    /// Die Regeln eines Budgets; ohne eigenen Eintrag gilt `defaultPolicy`.
+    public func policy(categoryID: Int64, year: Int) throws -> BudgetPolicy {
+        try budgetRepository.policies(year: year).first(where: { $0.categoryID == categoryID })?.policy ?? defaultPolicy
+    }
+
+    /// Setzt die Übertrags-Regeln eines Budgets (das Budget selbst bleibt unberührt).
+    public func setPolicy(categoryID: Int64, year: Int, policy: BudgetPolicy) throws {
+        try validate(categoryID: categoryID, year: year)
+        try budgetRepository.savePolicy(categoryID: categoryID, year: year, policy: policy)
+    }
+
+    // MARK: Überzüge auffangen
+
+    /// Der überzogene Monat dieser Kategorie (Ausgaben > Verfügbares) – unabhängig von der
+    /// Warneinstellung; `nil`, wenn die Kategorie in diesem Monat nicht überzogen ist
+    /// (oder gar kein Budget hat).
+    public func overspentMonth(categoryID: Int64, year: Int, month: Int) throws -> BudgetMonth? {
+        guard (1...12).contains(month) else { return nil }
+        let plan = try plan(year: year)
+        guard let line = plan.lines.first(where: { $0.category.id == categoryID }) else { return nil }
+        let data = line.months[month - 1]
+        return data.status == .over ? data : nil
+    }
+
+    /// Wie `overspentMonth`, aber nur wenn die Regeln des Budgets warnen wollen
+    /// (`BudgetPolicy.warnOnOverspend`) – der Einstiegspunkt nach dem Speichern einer Buchung.
+    public func overspendWarning(categoryID: Int64, year: Int, month: Int) throws -> BudgetLine? {
+        guard try overspentMonth(categoryID: categoryID, year: year, month: month) != nil,
+              try policy(categoryID: categoryID, year: year).warnOnOverspend else { return nil }
+        return try plan(year: year).lines.first(where: { $0.category.id == categoryID })
+    }
+
+    /// Die gewählte Reaktion auf einen Überzug. Angepasst werden nur die Monatsbeträge
+    /// NACH dem überzogenen Monat (manuelles Anpassen nutzt den bestehenden Budget-Editor).
+    public enum OverspendAction: Sendable {
+        /// Den Überzug gleichmäßig auf die Folgemonate verteilen (deren Budgets werden gekürzt).
+        case spreadOverrun
+        /// Das Jahresbudget um `cents` erhöhen: die Folgemonate bekommen den Betrag gleichmäßig dazu.
+        case increaseYearly(cents: Int)
+    }
+
+    /// Wendet eine Überzugs-Aktion auf ein Budget an. `.spreadOverrun` scheitert mit einer
+    /// Meldung, wenn der Überzug die Folgemonate nicht vollständig verteilen lässt
+    /// (die dann zu klein sind – das Jahresbudget müsste stattdessen erhöht werden).
+    public func applyOverspend(categoryID: Int64, year: Int, month: Int, action: OverspendAction) throws {
+        try validate(categoryID: categoryID, year: year)
+        guard (1...12).contains(month) else { throw LedgerError.invalid("Ungültiger Monat.") }
+        switch action {
+        case .spreadOverrun:
+            guard let over = try overspentMonth(categoryID: categoryID, year: year, month: month) else {
+                throw LedgerError.invalid("Dieser Monat ist nicht überzogen.")
+            }
+            try adjustFollowMonths(categoryID: categoryID, year: year, month: month,
+                                   delta: -(over.spent - over.available), requireExact: true)
+        case .increaseYearly(let cents):
+            guard cents > 0 else { throw LedgerError.invalid("Bitte einen Betrag über 0 angeben.") }
+            try adjustFollowMonths(categoryID: categoryID, year: year, month: month, delta: cents, requireExact: false)
+        }
+    }
+
+    private func adjustFollowMonths(categoryID: Int64, year: Int, month: Int, delta: Int, requireExact: Bool) throws {
+        var months = try monthlyBudget(categoryID: categoryID, year: year)
+        let follow = Array(months[month...])
+        let adjusted = Self.adjust(months: follow, by: delta)
+        if requireExact && adjusted.reduce(0, +) != follow.reduce(0, +) + delta {
+            throw LedgerError.invalid("Der Überzug lässt sich nicht vollständig auf die Folgemonate verteilen – "
+                + "sie sind schon zu klein. Erhöhen Sie stattdessen das Jahresbudget oder passen Sie die Monate manuell an.")
+        }
+        months.replaceSubrange(month..., with: adjusted)
+        try setBudget(categoryID: categoryID, year: year, monthlyCents: months)
     }
 }

@@ -15,6 +15,9 @@ struct BudgetCategoryPicker: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selected = Set<Int64>()
     @State private var errorMessage: String?
+    @State private var carryUnused = BudgetPolicy.standard.carryUnused
+    @State private var carryOverspend = BudgetPolicy.standard.carryOverspend
+    @State private var warnOnOverspend = BudgetPolicy.standard.warnOnOverspend
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -38,6 +41,13 @@ struct BudgetCategoryPicker: View {
                 }
                 .frame(minHeight: 220, maxHeight: 360)
             }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Übertrags-Regeln für die neuen Budgets").font(.callout)
+                Toggle("Übriges auf den Folgemonat übertragen", isOn: $carryUnused)
+                Toggle("Überziehungen auf den Folgemonate übertragen", isOn: $carryOverspend)
+                Toggle("Warnen, wenn ein Monat überzogen wird", isOn: $warnOnOverspend)
+            }
+            .toggleStyle(.checkbox)
             if let errorMessage {
                 Text(errorMessage).foregroundStyle(.red).font(.callout)
             }
@@ -57,7 +67,10 @@ struct BudgetCategoryPicker: View {
 
     private func add() {
         do {
-            try model.budgets.addBudgets(categoryIDs: Array(selected), year: year, seedFromYear: year - 1)
+            try model.budgets.addBudgets(categoryIDs: Array(selected), year: year, seedFromYear: year - 1,
+                                         policy: BudgetPolicy(carryUnused: carryUnused,
+                                                              carryOverspend: carryOverspend,
+                                                              warnOnOverspend: warnOnOverspend))
             model.didChange()
             dismiss()
         } catch {
