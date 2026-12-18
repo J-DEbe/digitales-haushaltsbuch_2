@@ -3,9 +3,11 @@ import HBCore
 @testable import HBStore
 
 final class LedgerTests: StoreTestCase {
-    func testDefaultCategoriesExist() throws {
-        XCTAssertEqual(try ledger.categories(kind: .income).count, 4)
-        XCTAssertEqual(try ledger.categories(kind: .expense).count, 9)
+    /// Eine neue Datenbank startet leer: keine Standardkategorien, keine Standardregeln.
+    /// Kategorien kommen vom Nutzer oder aus dem Import einer bestehenden Datei.
+    func testFreshDatabaseStartsEmpty() throws {
+        XCTAssertEqual(try ledger.categories(includeInactive: true).count, 0)
+        XCTAssertEqual(try ledger.rules().count, 0)
     }
 
     func testMonthAndYearTotals() throws {
@@ -100,7 +102,8 @@ final class LedgerTests: StoreTestCase {
         XCTAssertThrowsError(try ledger.addCategory(name: "haustier", kind: .expense))
         XCTAssertThrowsError(try ledger.addCategory(name: "   ", kind: .expense))
         try ledger.renameCategory(id: pets.id, name: "Tiere")
-        XCTAssertThrowsError(try ledger.renameCategory(id: pets.id, name: "wohnen"))
+        _ = try ledger.addCategory(name: "Andere", kind: .expense)
+        XCTAssertThrowsError(try ledger.renameCategory(id: pets.id, name: "andere"))   // kollidiert mit „Andere“ (Groß-/Kleinschreibung egal)
         let again = try ledger.addCategory(name: "Haustier", kind: .expense)   // Name ist wieder frei
         XCTAssertNotEqual(again.id, pets.id)
     }
@@ -141,6 +144,7 @@ final class LedgerTests: StoreTestCase {
 
     func testRulesSuggestCategories() throws {
         let food = try category("Lebensmittel", .expense)
+        try ledger.addRule(keyword: "rewe", categoryID: food.id)   // Regeln pflegt der Nutzer selbst
         XCTAssertEqual(try ledger.suggestCategory(description: "REWE Markt", kind: .expense), food.id)
         XCTAssertNil(try ledger.suggestCategory(description: "REWE", kind: .income))
         let pets = try ledger.addCategory(name: "Haustier", kind: .expense)

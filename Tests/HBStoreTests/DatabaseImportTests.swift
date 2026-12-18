@@ -38,10 +38,11 @@ class DatabaseImportTests: StoreTestCase {
         let hobbys = try XCTUnwrap(sourceLedger.ensureCategory(name: "Hobbys", kind: .expense))
         try sourceLedger.save(BookingDraft(date: CalendarDate(iso: "2026-03-05")!, amountCents: 4200, kind: .expense,
                                            categoryID: hobbys.id, description: "Kurse", person: "Kind"))
-        // „Lebensmittel“ existiert in beiden Datenbanken (Standardkategorie) und wird wiederverwendet.
-        let food = try XCTUnwrap(sourceLedger.categories(kind: .expense).first { $0.name == "Lebensmittel" })
+        // „Lebensmittel“ existiert in beiden Datenbanken und wird über den Namen wiederverwendet.
+        let food = try sourceLedger.ensureCategory(name: "Lebensmittel", kind: .expense)
         try sourceLedger.save(BookingDraft(date: CalendarDate(iso: "2026-03-06")!, amountCents: 1500, kind: .expense,
                                            categoryID: food.id, description: "Edeka"))
+        _ = try ledger.ensureCategory(name: "Lebensmittel", kind: .expense)   // dieselbe Kategorie im Ziel
 
         let report = try manager.importDatabase(from: sourceURL)
 
@@ -52,6 +53,28 @@ class DatabaseImportTests: StoreTestCase {
         XCTAssertEqual(bookings.count, 2)
         XCTAssertTrue(bookings.contains { $0.categoryID == targetHobbys.id && $0.person == "Kind" && $0.amountCents == 4200 })
         XCTAssertEqual(try ledger.totals(year: 2026, month: 3).expense, 5700)
+    }
+
+    /// Der Hauptanwendungsfall des Imports: Eine **leere** Datenbank übernimmt alle
+    /// Kategorien der Quelle – Name, Art und Aktiv-Status – auch solchen ohne Buchungen.
+    func testEmptyDatabaseAdoptsAllSourceCategories() throws {
+        let groceries = try sourceLedger.ensureCategory(name: "Lebensmittel", kind: .expense)
+        _ = try sourceLedger.ensureCategory(name: "Gehalt", kind: .income)
+        _ = try sourceLedger.ensureCategory(name: "Hobbys", kind: .expense)   // ohne Buchungen
+        try sourceLedger.save(BookingDraft(date: CalendarDate(iso: "2026-04-01")!, amountCents: 1500, kind: .expense,
+                                           categoryID: groceries.id, description: "Edeka"))
+        try sourceLedger.setCategoryActive(id: groceries.id, isActive: false)
+
+        let report = try manager.importDatabase(from: sourceURL)
+
+        XCTAssertEqual(report.categoriesAdded, 3)
+        XCTAssertEqual(report.bookingsImported, 1)
+        let targetCategories = try ledger.categories(includeInactive: true)
+        XCTAssertEqual(Set(targetCategories.map(\.name)), ["Lebensmittel", "Gehalt", "Hobbys"])
+        let food = try XCTUnwrap(targetCategories.first { $0.name == "Lebensmittel" })
+        XCTAssertFalse(food.isActive, "Inaktiv-Status bleibt erhalten")
+        XCTAssertEqual(try XCTUnwrap(targetCategories.first { $0.name == "Gehalt" }).kind, .income)
+        XCTAssertEqual(try ledger.bookings(year: 2026, month: 4).first?.description, "Edeka")
     }
 
     func testSecondImportSkipsDuplicates() throws {
@@ -66,11 +89,11 @@ class DatabaseImportTests: StoreTestCase {
     }
 
     func testIdenticalExistingBookingIsSkipped() throws {
-        let food = try XCTUnwrap(sourceLedger.categories(kind: .expense).first { $0.name == "Lebensmittel" })
+        let food = try sourceLedger.ensureCategory(name: "Lebensmittel", kind: .expense)
         try sourceLedger.save(BookingDraft(date: CalendarDate(iso: "2026-02-10")!, amountCents: 999, kind: .expense,
                                            categoryID: food.id, description: "Pfand"))
         // Dieselbe Buchung liegt im Ziel schon (anderer Weg, gleiche Daten).
-        let targetFood = try XCTUnwrap(ledger.categories(kind: .expense).first { $0.name == "Lebensmittel" })
+        let targetFood = try ledger.ensureCategory(name: "Lebensmittel", kind: .expense)
         try ledger.save(BookingDraft(date: CalendarDate(iso: "2026-02-10")!, amountCents: 999, kind: .expense,
                                      categoryID: targetFood.id, description: "Pfand"))
 
@@ -82,7 +105,7 @@ class DatabaseImportTests: StoreTestCase {
 
     /// Währung und Kurs gehören zur Buchung und zur Dubletten-Erkennung.
     func testForeignCurrencyBookingIsImportedWithRate() throws {
-        let food = try XCTUnwrap(sourceLedger.categories(kind: .expense).first { $0.name == "Lebensmittel" })
+        let food = try sourceLedger.ensureCategory(name: "Lebensmittel", kind: .expense)
         try sourceLedger.save(BookingDraft(date: CalendarDate(iso: "2026-02-10")!, amountCents: 8500, kind: .expense,
                                            categoryID: food.id, description: "Amazon",
                                            currency: Currency(code: "USD"), rate: ExchangeRate(ppm: 923_456)))
@@ -99,11 +122,11 @@ class DatabaseImportTests: StoreTestCase {
 
     /// Gleicher Betrag am gleichen Tag, andere Währung: keine Dublette.
     func testDifferentCurrencyIsNotADuplicate() throws {
-        let food = try XCTUnwrap(sourceLedger.categories(kind: .expense).first { $0.name == "Lebensmittel" })
+        let food = try sourceLedger.ensureCategory(name: "Lebensmittel", kind: .expense)
         try sourceLedger.save(BookingDraft(date: CalendarDate(iso: "2026-02-10")!, amountCents: 999, kind: .expense,
                                            categoryID: food.id, description: "Museum",
                                            currency: Currency(code: "CHF"), rate: ExchangeRate(ppm: 950_000)))
-        let targetFood = try XCTUnwrap(ledger.categories(kind: .expense).first { $0.name == "Lebensmittel" })
+        let targetFood = try ledger.ensureCategory(name: "Lebensmittel", kind: .expense)
         try ledger.save(BookingDraft(date: CalendarDate(iso: "2026-02-10")!, amountCents: 999, kind: .expense,
                                      categoryID: targetFood.id, description: "Museum"))   // EUR, gleicher Betrag
 
@@ -133,11 +156,11 @@ class DatabaseImportTests: StoreTestCase {
         try sourceManager.budgets.saveBudgets(year: 2026, monthlyCentsByCategory: [hobbys.id: hobbysMonths])
 
         // Ziel hat für „Lebensmittel“ bereits ein eigenes Budget im selben Monat – das bleibt.
-        let food = try XCTUnwrap(sourceLedger.categories(kind: .expense).first { $0.name == "Lebensmittel" })
+        let food = try sourceLedger.ensureCategory(name: "Lebensmittel", kind: .expense)
         var foodMonths = Array(repeating: 0, count: 12)
         foodMonths[2] = 50000
         try sourceManager.budgets.saveBudgets(year: 2026, monthlyCentsByCategory: [food.id: foodMonths])
-        let targetFood = try XCTUnwrap(ledger.categories(kind: .expense).first { $0.name == "Lebensmittel" })
+        let targetFood = try ledger.ensureCategory(name: "Lebensmittel", kind: .expense)
         var targetMonths = Array(repeating: 0, count: 12)
         targetMonths[2] = 30000
         try budgets.setBudget(categoryID: targetFood.id, year: 2026, monthlyCents: targetMonths)
@@ -163,7 +186,9 @@ class DatabaseImportTests: StoreTestCase {
         let db = try SQLiteDatabase(path: legacyURL.path)
         try db.exec(Migrations.v1)
         try db.exec(Migrations.v2)
-        let categoryID = try XCTUnwrap(db.query("SELECT id FROM categories WHERE name = 'Lebensmittel'") { $0.int(0) }.first)
+        // Alte Datenbanken bringen ihre eigenen Kategorien mit – hier explizit angelegt.
+        try db.run("INSERT INTO categories(name, type) VALUES('Lebensmittel', 'expense')")
+        let categoryID = db.lastInsertRowID
         try db.run("""
             INSERT INTO transactions(date, amount_cents, type, category_id, description, created_at, updated_at)
             VALUES('2025-06-15', 2300, 'expense', ?, 'alte Buchung', '2025-06-15T10:00:00Z', '2025-06-15T10:00:00Z')

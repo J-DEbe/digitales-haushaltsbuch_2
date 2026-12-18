@@ -35,6 +35,10 @@ try manager.relocate(to: directory, deleteOriginals:)     // (DatabaseManager, B
 3. Wird eine **bereits benutzte** Datenbank geändert, entsteht vorher `backups/vor-update-….sqlite`.
 4. Schlägt ein Update fehl (z. B. kaputte Altdaten), bleibt die Datenbank unverändert und die App zeigt eine Fehlermeldung.
 
+Eine **neue Datenbank startet leer** – es gibt keine Standardkategorien und Standardregeln mehr
+(die alten Startdaten aus v1/v2 wurden entfernt; siehe Docs/DATABASE.md „Änderungsregeln").
+Kategorien kommen vom Nutzer oder aus `importDatabase(from:)`.
+
 ## Import einer bestehenden Datenbank
 
 `importDatabase(from:)` führt eine gewählte Datei in einer Transaktion der aktuellen Datenbank zu:

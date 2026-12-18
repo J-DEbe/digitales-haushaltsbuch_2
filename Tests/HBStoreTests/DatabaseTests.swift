@@ -22,11 +22,19 @@ final class DatabaseTests: StoreTestCase {
             try db.exec(Migrations.v1)
             try db.exec(Migrations.v2)
             try db.exec("INSERT INTO schema_migrations VALUES(1, 'x'), (2, 'x')")
-            try db.exec("""
+            // Kategorien werden explizit angelegt (früher kam ihr IDs aus den alten Standarddaten).
+            try db.run("INSERT INTO categories(name, type) VALUES('Lebensmittel', 'expense')")
+            let foodID = db.lastInsertRowID
+            try db.run("INSERT INTO categories(name, type) VALUES('Gehalt', 'income')")
+            let salaryID = db.lastInsertRowID
+            try db.run("""
                 INSERT INTO transactions(date, amount_cents, type, category_id, description, created_at, updated_at)
-                VALUES('2026-11-03', 4250, 'expense', 6, 'REWE Einkauf', 'x', 'x'),
-                      ('2026-11-01', 300000, 'income', 1, '', 'x', 'x')
-                """)
+                VALUES('2026-11-03', 4250, 'expense', ?, 'REWE Einkauf', 'x', 'x')
+                """, [foodID])
+            try db.run("""
+                INSERT INTO transactions(date, amount_cents, type, category_id, description, created_at, updated_at)
+                VALUES('2026-11-01', 300000, 'income', ?, '', 'x', 'x')
+                """, [salaryID])
         }
         let upgraded = try DatabaseManager(databaseURL: legacy)
         let service = LedgerService(repository: upgraded.ledger, rules: upgraded.rules)
@@ -84,10 +92,12 @@ final class DatabaseTests: StoreTestCase {
             try db.exec(Migrations.v1)
             try db.exec(Migrations.v2)
             try db.exec("INSERT INTO schema_migrations VALUES(1, 'x'), (2, 'x')")
-            try db.exec("""
+            try db.run("INSERT INTO categories(name, type) VALUES('Lebensmittel', 'expense')")
+            let foodID = db.lastInsertRowID
+            try db.run("""
                 INSERT INTO transactions(date, amount_cents, type, category_id, description, created_at, updated_at)
-                VALUES('2026-11-03', 4250, 'expense', 6, 'REWE Einkauf', 'x', 'x')
-                """)
+                VALUES('2026-11-03', 4250, 'expense', ?, 'REWE Einkauf', 'x', 'x')
+                """, [foodID])
         }
         let upgraded = try DatabaseManager(databaseURL: legacy)
         let raw = try SQLiteDatabase(path: legacy.path)

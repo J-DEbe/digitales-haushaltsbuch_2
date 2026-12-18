@@ -30,8 +30,10 @@ class StoreTestCase: XCTestCase {
         budgets = BudgetService(budgets: manager.budgets, ledger: manager.ledger)
     }
 
+    /// Legt die Kategorie bei Bedarf an (die Datenbank startet leer – es gibt keine
+    /// Standardkategorien mehr). Jeder Test besitzt damit explizit seine Kategorien.
     func category(_ name: String, _ kind: Kind) throws -> BookingCategory {
-        try XCTUnwrap(ledger.categories(kind: kind).first { $0.name == name })
+        try ledger.ensureCategory(name: name, kind: kind)
     }
 
     @discardableResult

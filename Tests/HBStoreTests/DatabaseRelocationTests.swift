@@ -79,11 +79,10 @@ class DatabaseRelocationTests: StoreTestCase {
 
         // Am Ziel liegt schon eine eigene Datenbank mit einer anderen Buchung.
         let target = try database(in: newDirectory)
-        let targetFood = try XCTUnwrap(LedgerService(repository: target.ledger, rules: target.rules)
-            .categories(kind: .expense).first { $0.name == "Lebensmittel" })
-        try LedgerService(repository: target.ledger, rules: target.rules)
-            .save(BookingDraft(date: CalendarDate(iso: "2026-06-02")!, amountCents: 900, kind: .expense,
-                               categoryID: targetFood.id, description: "Tanken"))
+        let targetLedger = LedgerService(repository: target.ledger, rules: target.rules)
+        let targetFood = try targetLedger.ensureCategory(name: "Lebensmittel", kind: .expense)
+        try targetLedger.save(BookingDraft(date: CalendarDate(iso: "2026-06-02")!, amountCents: 900, kind: .expense,
+                                          categoryID: targetFood.id, description: "Tanken"))
 
         let (relocated, report) = try manager.relocate(to: newDirectory, deleteOriginals: false)
 
@@ -103,11 +102,10 @@ class DatabaseRelocationTests: StoreTestCase {
         let food = try category("Lebensmittel", .expense)
         try add("2026-07-01", 1200, .expense, food, "Pfand")
         let target = try database(in: newDirectory)
-        let targetFood = try XCTUnwrap(LedgerService(repository: target.ledger, rules: target.rules)
-            .categories(kind: .expense).first { $0.name == "Lebensmittel" })
-        try LedgerService(repository: target.ledger, rules: target.rules)
-            .save(BookingDraft(date: CalendarDate(iso: "2026-07-01")!, amountCents: 1200, kind: .expense,
-                               categoryID: targetFood.id, description: "Pfand"))
+        let targetLedger = LedgerService(repository: target.ledger, rules: target.rules)
+        let targetFood = try targetLedger.ensureCategory(name: "Lebensmittel", kind: .expense)
+        try targetLedger.save(BookingDraft(date: CalendarDate(iso: "2026-07-01")!, amountCents: 1200, kind: .expense,
+                                          categoryID: targetFood.id, description: "Pfand"))
 
         let (_, report) = try manager.relocate(to: newDirectory, deleteOriginals: false)
 

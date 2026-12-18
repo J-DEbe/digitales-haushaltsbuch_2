@@ -52,6 +52,12 @@ Der Ort der Datenbank lässt sich in der App ändern („Hilfe ▸ Datenort änd
 ## Änderungsregeln
 
 - Schema nur über neue Migrationen in `Sources/HBStore/Migrations.swift`. Alte Migrationen nie ändern.
+  Einzige Ausnahme (bewusst gesetzt): Die **Startdaten** in v1/v2 – 13 Standardkategorien und
+  22 Stichwort-Regeln – wurden entfernt. Das Schema (DDL) von v1/v2 ist unverändert; bestehende
+  Datenbanken sind nicht betroffen, denn angewendete Migrationen laufen nie erneut.
+- Eine **neue Datenbank startet leer**: Kategorien und Stichwort-Regeln legt der Nutzer an oder
+  übernimmt sie per Import („Hilfe ▸ Datenbank importieren"). Verwaiste Standardkategorien in
+  alten Dateien sind normal und können deaktiviert werden.
 - Nach jeder Migrationsänderung: `python3 Tools/verify_sql.py`.
 - Ein Update einer benutzten Datenbank legt automatisch `backups/vor-update-….sqlite` an.
 

@@ -75,14 +75,16 @@ print("Frische Datenbank")
 conn = open_db()
 migrate(conn)
 check("alle Migrationen angewendet", [r[0] for r in conn.execute("SELECT version FROM schema_migrations ORDER BY 1")] == sorted(migrations()))
-check("13 Standardkategorien", conn.execute("SELECT COUNT(*) FROM categories").fetchone()[0] == 13)
-check("22 Standardregeln", conn.execute("SELECT COUNT(*) FROM category_rules").fetchone()[0] == 22)
+check("neue Datenbank startet leer (keine Standardkategorien/Regeln)",
+      conn.execute("SELECT COUNT(*) FROM categories").fetchone()[0] == 0
+      and conn.execute("SELECT COUNT(*) FROM category_rules").fetchone()[0] == 0)
 migrate(conn)
-check("erneutes Migrieren ändert nichts", conn.execute("SELECT COUNT(*) FROM categories").fetchone()[0] == 13)
+check("erneutes Migrieren ändert nichts", conn.execute("SELECT COUNT(*) FROM categories").fetchone()[0] == 0)
 
 # ---------------------------------------------------------------- 2. Schutzregeln (Fremdschlüssel-Pragma AUS = wie ein fremdes Tool)
 print("Schutzregeln (foreign_keys = OFF, wie ein fremdes Programm)")
 conn.execute("PRAGMA foreign_keys = OFF")
+conn.execute("INSERT INTO categories(name, type) VALUES('Einnahmen', 'income'), ('Ausgaben', 'expense')")
 inc = conn.execute("SELECT id FROM categories WHERE type='income' LIMIT 1").fetchone()[0]
 exp = conn.execute("SELECT id FROM categories WHERE type='expense' LIMIT 1").fetchone()[0]
 INS = "INSERT INTO transactions(date,amount_cents,type,category_id,created_at,updated_at) VALUES(?,?,?,?,'x','x')"
@@ -115,6 +117,7 @@ check("wiederhergestellte Buchung ist wieder da", conn.execute("SELECT COUNT(*) 
 print("Fremdwährungen: Kurs-Schnappschuss und Umrechnung in v_effective")
 cur = open_db()
 migrate(cur)
+cur.execute("INSERT INTO categories(name, type) VALUES('Ausgaben', 'expense')")
 exp_id = cur.execute("SELECT id FROM categories WHERE type='expense' LIMIT 1").fetchone()[0]
 CUR_INS = "INSERT INTO transactions(date,amount_cents,type,category_id,currency,rate_ppm,created_at,updated_at) VALUES(?,?,?,?,?,?, 'x','x')"
 check("gültige USD-Buchung wird angenommen", not rejected(cur, CUR_INS, ("2026-12-11", 8500, "expense", exp_id, "USD", 923456)))
@@ -133,8 +136,15 @@ print("Update einer 0.3-Datenbank (Python-Schema) ohne Datenverlust")
 sys.path.insert(0, str(ROOT.parent / "haushaltsbuch" / "src"))
 old = open_db()
 for v in (1, 2):
-    apply(old, v, migrations()[v])   # v1/v2 sind identisch mit dem Python-Schema
-old.execute("INSERT INTO transactions(date,amount_cents,type,category_id,description,created_at,updated_at) VALUES('2026-11-03',4250,'expense',6,'REWE','x','x'),('2026-11-01',300000,'income',1,'Lohn','x','x')")
+    apply(old, v, migrations()[v])   # v1/v2-Schema ist identisch mit dem Python-Schema
+# Alte Datenbanken bringen eigene Kategorien und Regeln mit (die alten Standarddaten aus v1/v2
+# wurden entfernt); für den Test werden zwei Kategorien explizit angelegt.
+old.execute("INSERT INTO categories(name, type) VALUES('Lebensmittel', 'expense'), ('Gehalt', 'income')")
+food_id = old.execute("SELECT id FROM categories WHERE type='expense' LIMIT 1").fetchone()[0]
+income_id = old.execute("SELECT id FROM categories WHERE type='income' LIMIT 1").fetchone()[0]
+old.execute("INSERT INTO transactions(date,amount_cents,type,category_id,description,created_at,updated_at) "
+            "VALUES('2026-11-03',4250,'expense',?,'REWE','x','x'),('2026-11-01',300000,'income',?,'Lohn','x','x')",
+            (food_id, income_id))
 before = old.execute("SELECT id,date,amount_cents,type,category_id,description FROM transactions ORDER BY id").fetchall()
 migrate(old)
 after = old.execute("SELECT id,date,amount_cents,type,category_id,description FROM transactions ORDER BY id").fetchall()
@@ -146,7 +156,10 @@ print("Update scheitert sauber bei kaputten Altdaten")
 bad = open_db()
 for v in (1, 2):
     apply(bad, v, migrations()[v])
-bad.execute("INSERT INTO transactions(date,amount_cents,type,category_id,description,created_at,updated_at) VALUES('gestern',100,'expense',6,'x','x','x')")
+bad.execute("INSERT INTO categories(name, type) VALUES('Ausgaben', 'expense')")
+bad_cat = bad.execute("SELECT id FROM categories LIMIT 1").fetchone()[0]
+bad.execute("INSERT INTO transactions(date,amount_cents,type,category_id,description,created_at,updated_at) "
+            "VALUES('gestern',100,'expense',?,'x','x','x')", (bad_cat,))
 try:
     migrate(bad)
     check("kaputtes Datum stoppt das Update", False)

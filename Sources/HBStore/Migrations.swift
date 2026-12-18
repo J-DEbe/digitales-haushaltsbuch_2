@@ -13,6 +13,12 @@ struct Migration {
 ///  - Vor dem Update einer bestehenden Datenbank wird automatisch ein Backup angelegt.
 ///  - Version 1 und 2 sind identisch mit dem Schema der Python-Version 0.3.
 ///  - Das SQL steht in Docs/DATABASE.md erklärt; Tools/verify_sql.py prüft es gegen echtes SQLite.
+///
+/// Hinweis zu den Startdaten: Frühe Versionen legten bei einer leeren Datenbank 13
+/// Standardkategorien (v1) und 22 Stichwort-Regeln (v2) an. Diese INSERT-Blöcke wurden
+/// entfernt – eine neue Datenbank startet leer, Kategorien kommen vom Nutzer oder aus dem
+/// Import. Bestehende Datenbanken sind davon unberührt: v1/v2 laufen nie erneut, und die
+/// alten Seeds waren ohnehin nur für leere Tabellen gedacht (WHERE NOT EXISTS / JOIN).
 enum Migrations {
     static let all: [Migration] = [
         Migration(version: 1, name: "Basisschema (wie Version 0.2/0.3)", sql: v1),
@@ -43,13 +49,6 @@ enum Migrations {
     CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(date);
     CREATE INDEX IF NOT EXISTS idx_transactions_category ON transactions(category_id);
-    INSERT INTO categories(name, type)
-    SELECT column1, column2 FROM (VALUES
-        ('Gehalt','income'), ('Nebenverdienst','income'), ('Kindergeld / Zuschüsse','income'), ('Sonstige Einnahmen','income'),
-        ('Wohnen','expense'), ('Lebensmittel','expense'), ('Mobilität','expense'), ('Versicherungen','expense'),
-        ('Gesundheit','expense'), ('Freizeit','expense'), ('Haushalt','expense'), ('Abonnements','expense'),
-        ('Sonstige Ausgaben','expense'))
-    WHERE NOT EXISTS (SELECT 1 FROM categories);
     INSERT OR IGNORE INTO settings(key, value) VALUES('currency', 'EUR');
     INSERT OR IGNORE INTO settings(key, value) VALUES('fiscal_year_start_month', '1');
     """
@@ -60,18 +59,6 @@ enum Migrations {
         keyword TEXT NOT NULL,
         category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
         UNIQUE(keyword, category_id));
-    INSERT OR IGNORE INTO category_rules(keyword, category_id)
-    SELECT v.column1, c.id FROM (VALUES
-        ('gehalt','Gehalt','income'), ('lohn','Gehalt','income'),
-        ('rewe','Lebensmittel','expense'), ('edeka','Lebensmittel','expense'), ('aldi','Lebensmittel','expense'),
-        ('lidl','Lebensmittel','expense'), ('kaufland','Lebensmittel','expense'), ('penny','Lebensmittel','expense'),
-        ('miete','Wohnen','expense'), ('nebenkosten','Wohnen','expense'), ('strom','Wohnen','expense'),
-        ('tankstelle','Mobilität','expense'), ('deutsche bahn','Mobilität','expense'), ('bvg','Mobilität','expense'),
-        ('aral','Mobilität','expense'), ('shell','Mobilität','expense'),
-        ('versicherung','Versicherungen','expense'),
-        ('apotheke','Gesundheit','expense'), ('arzt','Gesundheit','expense'),
-        ('netflix','Abonnements','expense'), ('spotify','Abonnements','expense'), ('disney+','Abonnements','expense')
-    ) AS v JOIN categories c ON c.name = v.column2 AND c.type = v.column3;
     """
 
     /// Härtung: Die Datenbank schützt sich selbst, auch wenn ein anderes Programm hineinschreibt.

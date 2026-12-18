@@ -87,6 +87,14 @@ struct BookingEditor: View {
                         Text(category.isActive ? category.name : "\(category.name) (deaktiviert)").tag(category.id)
                     }
                 }
+                if categories.isEmpty {
+                    // Neue Datenbanken starten leer – Kategorien legt der Nutzer selbst an
+                    // oder übernimmt sie per Import einer bestehenden Datei.
+                    Text("Noch keine Kategorien: im Bereich „Kategorien“ anlegen oder eine bestehende "
+                        + "Datei importieren („Hilfe ▸ Datenbank importieren“).")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
             }
             .formStyle(.grouped)
 
