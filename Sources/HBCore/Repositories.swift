@@ -9,6 +9,11 @@ public protocol LedgerRepository {
     func insertCategory(name: String, kind: Kind) throws -> BookingCategory
     func renameCategory(id: Int64, name: String) throws
     func setCategoryActive(id: Int64, isActive: Bool) throws
+    /// Löscht eine Kategorie endgültig. Die Datenbank schützt selbst: Sie lehnt ab,
+    /// solange Buchungen oder Budgets darauf verweisen (Trigger „Kategorie wird noch verwendet“).
+    func deleteCategory(id: Int64) throws
+    /// Buchungen (auch im Papierkorb) von der einen auf die andere Kategorie umhängen.
+    func reassignBookings(from sourceID: Int64, to targetID: Int64) throws
 
     // Buchungen (alles außer `trashedBookings` ignoriert Gelöschtes)
     func bookings(in range: DateRange?, kind: Kind?) throws -> [Booking]
@@ -54,4 +59,7 @@ public protocol BudgetRepository {
     func budgets(year: Int) throws -> [BudgetEntry]
     /// Ersetzt die 12 Monatsbudgets jeder genannten Kategorie – alles in einer Transaktion.
     func saveBudgets(year: Int, monthlyCentsByCategory: [Int64: [Int]]) throws
+    /// Budgets einer Kategorie auf eine andere umhängen: gleiche Monate werden addiert
+    /// (nichts geht verloren), danach gehört die Quelle keine Budgets mehr.
+    func reassignBudgets(from sourceID: Int64, to targetID: Int64) throws
 }

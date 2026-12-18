@@ -15,7 +15,7 @@ private enum PromptRequest: Identifiable {
     }
 }
 
-/// Kategorien verwalten (deaktivieren statt löschen) und Stichwort-Regeln für die automatische Zuordnung pflegen.
+/// Kategorien verwalten (deaktivieren oder löschen) und Stichwort-Regeln für die automatische Zuordnung pflegen.
 struct CategoriesView: View {
     @Environment(AppModel.self) private var model
     @State private var kind: Kind = .expense
@@ -25,6 +25,7 @@ struct CategoriesView: View {
     @State private var ruleSelection: KeywordRule.ID?
     @State private var prompt: PromptRequest?
     @State private var confirmDeactivate: BookingCategory?
+    @State private var deleteCandidate: BookingCategory?
     @State private var message: String?
 
     private var selectedCategory: BookingCategory? { categories.first { $0.id == categorySelection } }
@@ -44,6 +45,8 @@ struct CategoriesView: View {
                         Button("Umbenennen") { if let c = selectedCategory { prompt = .rename(c) } }
                             .disabled(selectedCategory == nil)
                         Button(selectedCategory?.isActive == false ? "Aktivieren" : "Deaktivieren", action: toggleActive)
+                            .disabled(selectedCategory == nil)
+                        Button("Löschen") { if let c = selectedCategory { deleteCandidate = c } }
                             .disabled(selectedCategory == nil)
                     }
                     List(categories, selection: $categorySelection) { category in
@@ -85,6 +88,14 @@ struct CategoriesView: View {
             load()
         }
         .sheet(item: $prompt) { request in promptSheet(for: request) }
+        .sheet(item: $deleteCandidate) { category in
+            DeleteCategorySheet(category: category,
+                                candidates: categories.filter { $0.id != category.id }) { targetID in
+                try model.ledger.deleteCategory(id: category.id, reassignTo: targetID)
+                if categorySelection == category.id { categorySelection = nil }
+                model.didChange()
+            }
+        }
         .confirmationDialog("Kategorie deaktivieren?", isPresented: Binding(
             get: { confirmDeactivate != nil }, set: { if !$0 { confirmDeactivate = nil } }
         ), presenting: confirmDeactivate) { category in
@@ -150,6 +161,55 @@ struct CategoriesView: View {
             model.didChange()
         } catch {
             message = error.localizedDescription
+        }
+    }
+}
+
+/// Fenster zum endgültigen Löschen einer Kategorie. Zielkategorie für die Umbuchung von
+/// Buchungen und Budgets wählen – oder ohne Ziel löschen (gelingt nur bei ungenutzten
+/// Kategorien; die Datenbank sagt sonst „Kategorie wird noch verwendet“).
+private struct DeleteCategorySheet: View {
+    let category: BookingCategory
+    /// Alle anderen Kategorien der angezeigten Art (die Liste ist nach Art gefiltert).
+    let candidates: [BookingCategory]
+    /// Löscht die Kategorie; wirft einen Fehler, wenn das nicht (ohne oder mit Ziel) geht.
+    let onDelete: (Int64?) throws -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var targetID: Int64?
+    @State private var errorMessage: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Kategorie „\(category.name)“ löschen").font(.headline)
+            Text("Buchungen und Budgets werden auf die Zielkategorie umgebucht; Budgets derselben Monate werden addiert. Die Stichwort-Regeln der Kategorie werden gelöscht.")
+                .foregroundStyle(.secondary)
+            Picker("Zielkategorie", selection: $targetID) {
+                Text("— keine —").tag(Int64?.none)
+                ForEach(candidates) { candidate in
+                    Text(candidate.isActive ? candidate.name : "\(candidate.name) (deaktiviert)").tag(Optional(candidate.id))
+                }
+            }
+            .labelsHidden()
+            Text("Ohne Zielkategorie lässt sich nur löschen, was nicht gebraucht wird.")
+                .font(.callout).foregroundStyle(.secondary)
+            if let errorMessage { Text(errorMessage).foregroundStyle(.red).font(.callout) }
+            HStack {
+                Spacer()
+                Button("Abbrechen", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Löschen", role: .destructive, action: submit).keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 420)
+    }
+
+    private func submit() {
+        do {
+            try onDelete(targetID)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 }

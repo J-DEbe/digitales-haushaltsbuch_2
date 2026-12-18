@@ -26,7 +26,7 @@ class StoreTestCase: XCTestCase {
 
     func openManager() throws {
         manager = try DatabaseManager(databaseURL: databaseURL)
-        ledger = LedgerService(repository: manager.ledger, rules: manager.rules)
+        ledger = LedgerService(repository: manager.ledger, rules: manager.rules, budgets: manager.budgets)
         budgets = BudgetService(budgets: manager.budgets, ledger: manager.ledger)
     }
 

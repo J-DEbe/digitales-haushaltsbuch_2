@@ -36,6 +36,20 @@ final class SQLiteLedgerRepository: LedgerRepository {
         try db.run("UPDATE categories SET is_active = ? WHERE id = ?", [isActive ? 1 : 0, id])
     }
 
+    func deleteCategory(id: Int64) throws {
+        // Schutz kommt aus der Datenbank: Trigger „Kategorie wird noch verwendet“ (Buchungen/Budgets),
+        // Fremdschlüssel (RESTRICT) und ON DELETE CASCADE für die Stichwort-Regeln.
+        let changed = try db.run("DELETE FROM categories WHERE id = ?", [id])
+        if changed == 0 { throw LedgerError.invalid("Kategorie nicht gefunden.") }
+    }
+
+    func reassignBookings(from sourceID: Int64, to targetID: Int64) throws {
+        // Auch Buchungen im Papierkorb wechseln die Kategorie; der Trigger prüft,
+        // dass die Zielkategorie existiert und zur Buchungsart passt.
+        try db.run("UPDATE transactions SET category_id = ?, updated_at = ? WHERE category_id = ?",
+                   [targetID, Self.timestamp(), sourceID])
+    }
+
     // MARK: Buchungen
 
     private static func booking(from row: Row) throws -> Booking {

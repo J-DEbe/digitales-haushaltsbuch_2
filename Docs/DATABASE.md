@@ -35,6 +35,16 @@ Gilt auch dann, wenn ein anderes Programm hineinschreibt und Fremdschlüssel **n
 | Währungscode, der kein ISO-4217-Code ist (nur Großbuchstaben, genau 3) | CHECK |
 | Wechselkurs außerhalb 1 … 100 000 000 ppm (0,000001 … 100 € je 1 Einheit) | CHECK |
 
+## Kategorien löschen
+
+Die Datenbank lässt das Löschen einer Kategorie nur zu, wenn nichts mehr darauf verweist:
+der Trigger lehnt solange Buchungen oder Budgets existieren ab („Kategorie wird noch verwendet“);
+Stichwort-Regeln verschwinden automatisch mit der Kategorie (`ON DELETE CASCADE`). Die App
+setzt das so um: Vor dem Löschen werden alle Verweise auf eine Zielkategorie umgehängt –
+Buchungen (einschließlich Papierkorb) ändern `category_id` und `updated_at`, Monatsbudgets
+werden per SQLite-Upsert zu den Budgets der Zielkategorie **addiert** – und erst danach
+gelöscht. Externe Werkzeuge sollten dieselbe Reihenfolge einhalten.
+
 ## Daten von anderen Tools
 
 Drei Wege, vom sichersten zum direktesten.
@@ -57,7 +67,9 @@ Der Ort der Datenbank lässt sich in der App ändern („Hilfe ▸ Datenort änd
   Datenbanken sind nicht betroffen, denn angewendete Migrationen laufen nie erneut.
 - Eine **neue Datenbank startet leer**: Kategorien und Stichwort-Regeln legt der Nutzer an oder
   übernimmt sie per Import („Hilfe ▸ Datenbank importieren"). Verwaiste Standardkategorien in
-  alten Dateien sind normal und können deaktiviert werden.
+  alten Dateien sind normal und lassen sich deaktivieren oder löschen (siehe „Kategorien löschen").
+  **Beachte:** Der Import übernimmt alle Kategorien der Quelldatei – eine zuvor gelöschte
+  Kategorie kommt bei einem Import einer Datei, die sie enthält, wieder zurück.
 - Nach jeder Migrationsänderung: `python3 Tools/verify_sql.py`.
 - Ein Update einer benutzten Datenbank legt automatisch `backups/vor-update-….sqlite` an.
 

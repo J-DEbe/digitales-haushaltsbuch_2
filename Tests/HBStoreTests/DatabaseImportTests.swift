@@ -14,7 +14,7 @@ class DatabaseImportTests: StoreTestCase {
         try super.setUpWithError()
         sourceURL = directory.appendingPathComponent("source.sqlite")
         sourceManager = try DatabaseManager(databaseURL: sourceURL)
-        sourceLedger = LedgerService(repository: sourceManager.ledger, rules: sourceManager.rules)
+        sourceLedger = LedgerService(repository: sourceManager.ledger, rules: sourceManager.rules, budgets: sourceManager.budgets)
     }
 
     override func tearDownWithError() throws {
@@ -86,6 +86,28 @@ class DatabaseImportTests: StoreTestCase {
         XCTAssertEqual(second.bookingsImported, 0)
         XCTAssertEqual(second.bookingsSkipped, 1)
         XCTAssertEqual(try ledger.bookings(year: 2026).count, 1)
+    }
+
+    /// Bewusste Entscheidung: Der Import übernimmt alle Kategorien der Quelle. Eine zuvor
+    /// gelöschte Kategorie kehrt deshalb zurück, wenn eine Datei sie enthält – und die
+    /// umgebuchte Buchung wird dabei zusätzlich als neue Zeile importiert (Dubletten-Erkennung
+    /// sieht die andere Kategorie). Wer das nicht will, importiert keine Dateien mit solchen Kategorien.
+    func testReimportRecreatesDeletedCategory() throws {
+        let hobbys = try XCTUnwrap(sourceLedger.ensureCategory(name: "Hobbys", kind: .expense))
+        try sourceLedger.save(BookingDraft(date: CalendarDate(iso: "2026-03-05")!, amountCents: 4200, kind: .expense,
+                                           categoryID: hobbys.id, description: "Kurse"))
+        _ = try manager.importDatabase(from: sourceURL)
+
+        // Im Ziel gelöscht, Buchungen hängen an einer anderen Kategorie.
+        let targetHobbys = try XCTUnwrap(ledger.categories(kind: .expense).first { $0.name == "Hobbys" })
+        let other = try ledger.addCategory(name: "Sonstiges", kind: .expense)
+        try ledger.deleteCategory(id: targetHobbys.id, reassignTo: other.id)
+
+        let report = try manager.importDatabase(from: sourceURL)
+
+        XCTAssertEqual(report.categoriesAdded, 1, "„Hobbys“ kommt aus der Quelle zurück")
+        XCTAssertEqual(report.bookingsImported, 1, "Die Buchung darunter hängt jetzt an „Hobbys“ (die umgebuchte Kopie bleibt)")
+        XCTAssertEqual(try ledger.bookings(year: 2026, month: 3).count, 2)
     }
 
     func testIdenticalExistingBookingIsSkipped() throws {

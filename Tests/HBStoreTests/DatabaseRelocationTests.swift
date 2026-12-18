@@ -38,7 +38,7 @@ class DatabaseRelocationTests: StoreTestCase {
 
         XCTAssertFalse(report.merged)
         XCTAssertFalse(report.originalsDeleted)
-        let bookings = try LedgerService(repository: relocated.ledger, rules: relocated.rules)
+        let bookings = try LedgerService(repository: relocated.ledger, rules: relocated.rules, budgets: relocated.budgets)
             .bookings(year: 2026, month: 5)
         XCTAssertEqual(bookings.count, 1)
         XCTAssertEqual(bookings.first?.description, "Wochenmarkt")
@@ -79,7 +79,7 @@ class DatabaseRelocationTests: StoreTestCase {
 
         // Am Ziel liegt schon eine eigene Datenbank mit einer anderen Buchung.
         let target = try database(in: newDirectory)
-        let targetLedger = LedgerService(repository: target.ledger, rules: target.rules)
+        let targetLedger = LedgerService(repository: target.ledger, rules: target.rules, budgets: target.budgets)
         let targetFood = try targetLedger.ensureCategory(name: "Lebensmittel", kind: .expense)
         try targetLedger.save(BookingDraft(date: CalendarDate(iso: "2026-06-02")!, amountCents: 900, kind: .expense,
                                           categoryID: targetFood.id, description: "Tanken"))
@@ -87,7 +87,7 @@ class DatabaseRelocationTests: StoreTestCase {
         let (relocated, report) = try manager.relocate(to: newDirectory, deleteOriginals: false)
 
         XCTAssertTrue(report.merged)
-        let bookings = try LedgerService(repository: relocated.ledger, rules: relocated.rules)
+        let bookings = try LedgerService(repository: relocated.ledger, rules: relocated.rules, budgets: relocated.budgets)
             .bookings(year: 2026, month: 6)
         XCTAssertEqual(bookings.count, 2)   // beide Buchungen sind da
         XCTAssertTrue(bookings.contains { $0.description == "Bäckerei" })
@@ -102,7 +102,7 @@ class DatabaseRelocationTests: StoreTestCase {
         let food = try category("Lebensmittel", .expense)
         try add("2026-07-01", 1200, .expense, food, "Pfand")
         let target = try database(in: newDirectory)
-        let targetLedger = LedgerService(repository: target.ledger, rules: target.rules)
+        let targetLedger = LedgerService(repository: target.ledger, rules: target.rules, budgets: target.budgets)
         let targetFood = try targetLedger.ensureCategory(name: "Lebensmittel", kind: .expense)
         try targetLedger.save(BookingDraft(date: CalendarDate(iso: "2026-07-01")!, amountCents: 1200, kind: .expense,
                                           categoryID: targetFood.id, description: "Pfand"))

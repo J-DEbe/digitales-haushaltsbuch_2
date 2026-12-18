@@ -41,7 +41,7 @@ Abhängigkeiten zeigen nur nach unten. HBCore kennt weder SQLite noch SwiftUI.
 4. **Datenbankänderung = neue Migration** am Ende von `Migrations.all`. Alte Migrationen nie ändern.
 5. **Neue Ansicht = neuer Ordner in `App/Features/`** plus ein `case` in `AppSection`.
 6. **Jede neue Fachregel bekommt einen Test**, zuerst in HBCore, wenn sie ohne Datenbank prüfbar ist.
-7. **Löschen heißt Papierkorb, Kategorien werden nur deaktiviert.** Echtes Löschen gibt es nicht.
+7. **Löschen heißt Papierkorb; Kategorien werden deaktiviert oder gelöscht.** Buchungen landen im Papierkorb (wiederherstellbar). Kategorien können deaktiviert oder endgültig gelöscht werden – dabei werden Buchungen und Budgets auf eine Zielkategorie umgebucht (gleiche Monatsbudgets werden addiert), die Datenbank schützt vor ungewolltem Datenverlust.
 8. **Keine Abhängigkeiten ohne guten Grund.** Bisher eine Ausnahme: **Sparkle** für automatische Updates. Der gute Grund: die App soll sich ohne Terminal und ohne Entwicklerkonto selbst aktualisieren lassen (Details: [Docs/UPDATES.md](Docs/UPDATES.md)). Import/Export-Werkzeuge kommen später als eigene Bausteine (siehe Docs/DATABASE.md, „Daten von anderen Tools“).
 
 ## Daten

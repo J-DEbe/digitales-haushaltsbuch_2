@@ -24,4 +24,18 @@ final class SQLiteBudgetRepository: BudgetRepository {
             }
         }
     }
+
+    func reassignBudgets(from sourceID: Int64, to targetID: Int64) throws {
+        try db.transaction {
+            // Monatsbudgets der Quelle auf die der Ziel-Kategorie addieren (gleichzeitige
+            // Monate zusammengezählt – nichts geht verloren); danach ist die Quelle leer.
+            try db.run("""
+                INSERT INTO budgets(category_id, year, month, amount_cents)
+                SELECT ?, year, month, amount_cents FROM budgets WHERE category_id = ?
+                ON CONFLICT(category_id, year, month)
+                DO UPDATE SET amount_cents = amount_cents + excluded.amount_cents
+                """, [targetID, sourceID])
+            try db.run("DELETE FROM budgets WHERE category_id = ?", [sourceID])
+        }
+    }
 }

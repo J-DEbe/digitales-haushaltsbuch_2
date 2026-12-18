@@ -125,7 +125,7 @@ struct HelpView: View {
             Text("Digitales Haushaltsbuch \(appVersion) – für den eigenen Mac, ohne Cloud und ohne Frembdienste.")
             Text("• Gelöschtes landet im Papierkorb und lässt sich wiederherstellen.")
                 .foregroundStyle(.secondary)
-            Text("• Kategorien werden nie gelöscht, nur deaktiviert – die Historie bleibt erhalten.")
+            Text("• Kategorien lassen sich deaktivieren oder löschen – beim Löschen werden Buchungen und Budgets auf eine andere Kategorie umgebucht.")
                 .foregroundStyle(.secondary)
             Text("• Beträge sind ganze Cent; Auswertungen zählen nur wirksame Buchungen (ohne Papierkorb).")
                 .foregroundStyle(.secondary)

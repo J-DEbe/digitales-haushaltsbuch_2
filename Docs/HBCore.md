@@ -22,8 +22,9 @@ Reines Swift, nur Foundation. Kennt weder SQLite noch SwiftUI. Alles hier ist oh
 **Die Oberfläche benutzt nur diese beiden Services:**
 
 ```swift
-LedgerService(repository:rules:strategy:rateProvider:)
+LedgerService(repository:rules:budgets:strategy:rateProvider:)
   categories(kind:includeInactive:)  addCategory  ensureCategory  renameCategory  setCategoryActive
+  deleteCategory(id:reassignTo:)
   bookings(year:month:kind:)  trashedBookings()  save(_ draft)  moveToTrash(id:)  restoreFromTrash(id:)
   years()  totals(year:month:)  yearlyReport(year:)
   knownPersons()  suggestedRate(for:date:)
@@ -41,6 +42,9 @@ Repositories enthalten *keine* Fachregeln, nur Speichern und Lesen.
 ## Wichtige Regeln
 
 - `save` prüft: Betrag > 0, Kategorie passt zur Art, Kategorie aktiv (eine bestehende Buchung darf ihre inzwischen deaktivierte Kategorie behalten).
+- **Kategorien löschen:** `deleteCategory(id:reassignTo:)` hängt Buchungen und Budgets vorher auf die
+  Zielkategorie um (Budgets gleicher Monate werden addiert, Stichwort-Regeln verschwinden mit). Ohne
+  Ziel geht nur, was nicht gebraucht wird – die Datenbank schützt den Rest („Kategorie wird noch verwendet").
 - **Fremdwährungen:** Buchungen können in jeder Währung erfasst werden (`currency`); der Betrag ist dann in dieser Währung.
   Jede Fremdwährung braucht einen plausiblen Kurs (`rate`, Euro je 1 Einheit als ganze Zahl „ppm“); EUR rechnet
   nicht um (`rate` ist dann der Einheitskurs). `Booking.euroCents` rechnet über den **gespeicherten** Kurs um –

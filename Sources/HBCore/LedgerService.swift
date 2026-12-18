@@ -5,15 +5,18 @@ import Foundation
 public final class LedgerService {
     private let repository: LedgerRepository
     private let ruleRepository: RuleRepository
+    /// Fürs Umhängen von Budgets beim Löschen einer Kategorie.
+    private let budgetRepository: BudgetRepository
     private let strategy: CategorizationStrategy
     /// Optionale Quelle für automatische Kurse (z. B. Abruf am Buchungs-Tag); heute meist `nil`.
     private let rateProvider: ExchangeRateProviding?
 
-    public init(repository: LedgerRepository, rules: RuleRepository,
+    public init(repository: LedgerRepository, rules: RuleRepository, budgets: BudgetRepository,
                 strategy: CategorizationStrategy = KeywordStrategy(),
                 rateProvider: ExchangeRateProviding? = nil) {
         self.repository = repository
         self.ruleRepository = rules
+        self.budgetRepository = budgets
         self.strategy = strategy
         self.rateProvider = rateProvider
     }
@@ -55,9 +58,35 @@ public final class LedgerService {
         try repository.renameCategory(id: id, name: clean)
     }
 
-    /// Kategorien werden nie gelöscht, nur deaktiviert – die Historie bleibt erhalten.
+    /// Deaktiviert (oder aktiviert) eine Kategorie. Deaktivierte Kategorien kann man nicht
+    /// mehr für neue Buchungen wählen, die Historie bleibt erhalten.
     public func setCategoryActive(id: Int64, isActive: Bool) throws {
         try repository.setCategoryActive(id: id, isActive: isActive)
+    }
+
+    /// Löscht eine Kategorie endgültig (inkl. ihrer Stichwort-Regeln).
+    ///
+    /// Mit `reassignTo` werden zuerst alle Buchungen (auch im Papierkorb) und Budgets auf die
+    /// Zielkategorie umgehängt – Budgets gleicher Monate werden addiert, nichts geht verloren.
+    /// Ohne Zielkategorie kann nur eine unverwendete Kategorie gelöscht werden; verwendete
+    /// Kategorien lehnt die Datenbank mit „Kategorie wird noch verwendet“ ab.
+    public func deleteCategory(id: Int64, reassignTo targetID: Int64? = nil) throws {
+        let all = try repository.categories(kind: nil, includeInactive: true)
+        guard let category = all.first(where: { $0.id == id }) else {
+            throw LedgerError.invalid("Kategorie nicht gefunden.")
+        }
+        if let targetID {
+            guard targetID != id else { throw LedgerError.invalid("Die Zielkategorie muss eine andere Kategorie sein.") }
+            guard let target = all.first(where: { $0.id == targetID }) else {
+                throw LedgerError.invalid("Zielkategorie nicht gefunden.")
+            }
+            guard target.kind == category.kind else {
+                throw LedgerError.invalid("Die Zielkategorie muss dieselbe Art haben (\(category.kind.pluralLabel)).")
+            }
+            try repository.reassignBookings(from: id, to: targetID)
+            try budgetRepository.reassignBudgets(from: id, to: targetID)
+        }
+        try repository.deleteCategory(id: id)
     }
 
     private static func cleanName(_ name: String) throws -> String {

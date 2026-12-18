@@ -14,7 +14,7 @@ final class AppModel {
 
     init(manager: DatabaseManager) {
         self.manager = manager
-        self.ledger = LedgerService(repository: manager.ledger, rules: manager.rules)
+        self.ledger = LedgerService(repository: manager.ledger, rules: manager.rules, budgets: manager.budgets)
         self.budgets = BudgetService(budgets: manager.budgets, ledger: manager.ledger)
     }
 
@@ -22,7 +22,7 @@ final class AppModel {
     /// Alle Ansichten laden über `.task(id: model.revision)` automatisch neu.
     func use(_ manager: DatabaseManager) {
         self.manager = manager
-        self.ledger = LedgerService(repository: manager.ledger, rules: manager.rules)
+        self.ledger = LedgerService(repository: manager.ledger, rules: manager.rules, budgets: manager.budgets)
         self.budgets = BudgetService(budgets: manager.budgets, ledger: manager.ledger)
         revision += 1
     }

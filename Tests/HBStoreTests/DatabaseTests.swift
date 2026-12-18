@@ -37,7 +37,7 @@ final class DatabaseTests: StoreTestCase {
                 """, [salaryID])
         }
         let upgraded = try DatabaseManager(databaseURL: legacy)
-        let service = LedgerService(repository: upgraded.ledger, rules: upgraded.rules)
+        let service = LedgerService(repository: upgraded.ledger, rules: upgraded.rules, budgets: upgraded.budgets)
         XCTAssertEqual(try service.bookings(year: 2026, month: 11).count, 2)
         XCTAssertEqual(try service.totals(year: 2026, month: 11).balance, 300_000 - 4250)
         let backups = try FileManager.default.contentsOfDirectory(atPath: upgraded.backupDirectory.path)
@@ -104,7 +104,7 @@ final class DatabaseTests: StoreTestCase {
         let row = try raw.query("SELECT currency, rate_ppm FROM transactions", []) { ($0.text(0), $0.int(1)) }.first
         XCTAssertEqual(row?.0, "EUR")
         XCTAssertEqual(row?.1, 1_000_000)
-        let service = LedgerService(repository: upgraded.ledger, rules: upgraded.rules)
+        let service = LedgerService(repository: upgraded.ledger, rules: upgraded.rules, budgets: upgraded.budgets)
         XCTAssertEqual(try service.totals(year: 2026, month: 11).expense, 4250, "Effectiv-Betrag unverändert")
     }
 
@@ -116,7 +116,7 @@ final class DatabaseTests: StoreTestCase {
         try add("2026-05-02", 200, .expense, food)
 
         let restored = try DatabaseManager(databaseURL: copy)
-        let service = LedgerService(repository: restored.ledger, rules: restored.rules)
+        let service = LedgerService(repository: restored.ledger, rules: restored.rules, budgets: restored.budgets)
         XCTAssertEqual(try service.bookings().map(\.amountCents), [100])
         XCTAssertTrue(try restored.integrityCheck())
         try manager.backup(to: copy)   // vorhandene Zieldatei wird ersetzt

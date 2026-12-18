@@ -66,7 +66,7 @@ final class CurrencyTests: StoreTestCase {
         let food = try category("Lebensmittel", .expense)
         try add("2026-11-01", 100, .expense, food, currency: usd, rate: ExchangeRate(ppm: 900_000))
         let provider = FixedRateProvider(rate: ExchangeRate(ppm: 999_999))
-        let service = LedgerService(repository: manager.ledger, rules: manager.rules, rateProvider: provider)
+        let service = LedgerService(repository: manager.ledger, rules: manager.rules, budgets: manager.budgets, rateProvider: provider)
         XCTAssertEqual(service.suggestedRate(for: usd, date: CalendarDate(iso: "2026-12-11")!), ExchangeRate(ppm: 999_999))
     }
 

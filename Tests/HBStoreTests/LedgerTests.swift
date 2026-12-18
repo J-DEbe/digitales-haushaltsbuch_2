@@ -157,4 +157,84 @@ final class LedgerTests: StoreTestCase {
         XCTAssertNil(try ledger.suggestCategory(description: "Fressnapf", kind: .expense))
         XCTAssertThrowsError(try ledger.addRule(keyword: "", categoryID: pets.id))
     }
+
+    // MARK: Löschen einer Kategorie
+
+    func testDeleteUnusedCategoryRemovesItsRules() throws {
+        let food = try category("Lebensmittel", .expense)
+        try ledger.addRule(keyword: "rewe", categoryID: food.id)
+        try ledger.deleteCategory(id: food.id)
+        XCTAssertTrue(try ledger.categories(includeInactive: true).isEmpty)
+        XCTAssertTrue(try ledger.rules().isEmpty, "Stichwort-Regeln verschwinden mit der Kategorie")
+    }
+
+    func testDeleteInUseCategoryNeedsTarget() throws {
+        let food = try category("Lebensmittel", .expense)
+        try add("2026-12-01", 100, .expense, food)
+        // Ohne Zielkategorie schützt die Datenbank die Kategorie mit Buchungen.
+        XCTAssertThrowsError(try ledger.deleteCategory(id: food.id)) { error in
+            guard case LedgerError.database(let message) = error else { return XCTFail("Falscher Fehlertyp: \(error)") }
+            XCTAssertEqual(message, "Kategorie wird noch verwendet")
+        }
+        XCTAssertEqual(try ledger.categories().count, 1, "Die Kategorie bleibt unangetastet")
+    }
+
+    func testDeleteInUseCategoryMovesBookingsToTarget() throws {
+        let food = try category("Lebensmittel", .expense)
+        let pets = try category("Haustier", .expense)
+        try ledger.addRule(keyword: "rewe", categoryID: food.id)
+        try add("2026-12-01", 100, .expense, food, "Futter")
+        let trashedID = try add("2026-12-02", 200, .expense, food, "Alt")
+        try ledger.moveToTrash(id: trashedID)
+
+        try ledger.deleteCategory(id: food.id, reassignTo: pets.id)
+
+        XCTAssertEqual(try ledger.bookings().first?.categoryID, pets.id)
+        XCTAssertEqual(try ledger.bookings().first?.amountCents, 100)
+        XCTAssertEqual(try ledger.trashedBookings().first?.categoryID, pets.id, "Auch der Papierkorb hängt neu ein")
+        XCTAssertFalse(try ledger.categories(includeInactive: true).contains { $0.id == food.id })
+        XCTAssertTrue(try ledger.rules().isEmpty, "Die Stichwort-Regeln der gelöschten Kategorie sind weg")
+    }
+
+    func testDeleteCategoryMergesBudgetsWithTarget() throws {
+        let food = try category("Lebensmittel", .expense)
+        let pets = try category("Haustier", .expense)
+        var foodMonths = Array(repeating: 0, count: 12)
+        foodMonths[2] = 10_000   // März
+        foodMonths[3] = 700      // April
+        try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: foodMonths)
+        var petsMonths = Array(repeating: 0, count: 12)
+        petsMonths[2] = 5_000    // März – wird addiert
+        petsMonths[4] = 100      // Mai – bleibt unverändert
+        try budgets.setBudget(categoryID: pets.id, year: 2026, monthlyCents: petsMonths)
+
+        // Budgets allein blockieren das Löschen …
+        XCTAssertThrowsError(try ledger.deleteCategory(id: food.id))
+        // … mit Zielkategorie werden die Monatsbudgets addiert und die Kategorie ist weg.
+        try ledger.deleteCategory(id: food.id, reassignTo: pets.id)
+
+        let merged = try budgets.monthlyBudget(categoryID: pets.id, year: 2026)
+        XCTAssertEqual(merged[2], 15_000)
+        XCTAssertEqual(merged[3], 700)
+        XCTAssertEqual(merged[4], 100)
+    }
+
+    func testDeleteCategoryRejectsInvalidTargets() throws {
+        let food = try category("Lebensmittel", .expense)
+        let salary = try category("Gehalt", .income)
+        XCTAssertThrowsError(try ledger.deleteCategory(id: food.id, reassignTo: food.id))       // nicht auf sich selbst
+        XCTAssertThrowsError(try ledger.deleteCategory(id: food.id, reassignTo: salary.id))     // falsche Art
+        XCTAssertThrowsError(try ledger.deleteCategory(id: food.id, reassignTo: 999_999))       // Ziel existiert nicht
+        XCTAssertThrowsError(try ledger.deleteCategory(id: 999_999))                            // Kategorie existiert nicht
+        XCTAssertEqual(try ledger.categories().count, 2)
+    }
+
+    func testDeleteInactiveCategoryInUseWithTarget() throws {
+        let food = try category("Lebensmittel", .expense)
+        try add("2026-12-01", 100, .expense, food)
+        try ledger.setCategoryActive(id: food.id, isActive: false)
+        let pets = try category("Haustier", .expense)
+        try ledger.deleteCategory(id: food.id, reassignTo: pets.id)
+        XCTAssertEqual(try ledger.bookings().first?.categoryID, pets.id)
+    }
 }

@@ -106,6 +106,49 @@ check("negatives Budget abgelehnt", rejected(conn, "INSERT INTO budgets VALUES(?
 check("Kategorie mit Budget nicht löschbar", rejected(conn, "DELETE FROM categories WHERE id=?", (exp,)))
 conn.execute("PRAGMA foreign_keys = ON")
 
+# ---------------------------------------------------------------- 2b. Löschen einer Kategorie: Schutz, Umhängen von Buchungen und Budgets
+print("Kategorie löschen: Schutz und Umhängen auf eine Zielkategorie")
+dele = open_db()
+migrate(dele)
+dele.execute("INSERT INTO categories(name, type) VALUES('Ausgaben', 'expense'), ('Haustier', 'expense'), "
+             "('Freizeit', 'expense'), ('Einnahmen', 'income')")
+cat = {name: dele.execute("SELECT id FROM categories WHERE name = ?", (name,)).fetchone()[0]
+       for name in ("Ausgaben", "Haustier", "Freizeit", "Einnahmen")}
+dele.execute(INS, ("2026-12-11", 500, "expense", cat["Ausgaben"]))
+dele.execute("INSERT INTO category_rules(keyword, category_id) VALUES('test', ?)", (cat["Freizeit"],))
+dele.execute("INSERT INTO budgets VALUES(?,?,?,?)", (cat["Ausgaben"], 2026, 3, 10_000))
+dele.execute("INSERT INTO budgets VALUES(?,?,?,?)", (cat["Haustier"], 2026, 3, 5_000))
+dele.execute("INSERT INTO budgets VALUES(?,?,?,?)", (cat["Haustier"], 2026, 5, 100))
+
+check("ungenutzte Kategorie ist löschbar", not rejected(dele, "DELETE FROM categories WHERE id=?", (cat["Freizeit"],)))
+check("Stichwort-Regeln verschwinden mit der Kategorie (CASCADE)",
+      dele.execute("SELECT COUNT(*) FROM category_rules WHERE category_id=?", (cat["Freizeit"],)).fetchone()[0] == 0)
+try:
+    dele.execute("DELETE FROM categories WHERE id=?", (cat["Ausgaben"],))
+    check("verwendete Kategorie wird mit klarer Meldung abgelehnt", False)
+except sqlite3.Error as e:
+    check("verwendete Kategorie wird mit klarer Meldung abgelehnt", "Kategorie wird noch verwendet" in str(e))
+
+REASSIGN = "UPDATE transactions SET category_id = ?, updated_at = 'x' WHERE category_id = ?"
+check("Umhängen auf eine Kategorie anderer Art abgelehnt (Trigger)", rejected(dele, REASSIGN, (cat["Einnahmen"], cat["Ausgaben"])))
+# Budget-Umhängen wie im Repository: gleiche Monate addieren, dann Quelle leeren.
+check("Budgets werden auf die Zielkategorie addiert", not rejected(dele, """
+    INSERT INTO budgets(category_id, year, month, amount_cents)
+    SELECT ?, year, month, amount_cents FROM budgets WHERE category_id = ?
+    ON CONFLICT(category_id, year, month)
+    DO UPDATE SET amount_cents = amount_cents + excluded.amount_cents""", (cat["Haustier"], cat["Ausgaben"])))
+dele.execute("DELETE FROM budgets WHERE category_id = ?", (cat["Ausgaben"],))
+check("gleicher Monat addiert (März: 5.000 + 10.000)",
+      dele.execute("SELECT amount_cents FROM budgets WHERE category_id=? AND month=3", (cat["Haustier"],)).fetchone()[0] == 15_000)
+check("Monat ohne Gegenstück bleibt (Mai)",
+      dele.execute("SELECT amount_cents FROM budgets WHERE category_id=? AND month=5", (cat["Haustier"],)).fetchone()[0] == 100)
+check("Quelle hat keine Budgets mehr",
+      dele.execute("SELECT COUNT(*) FROM budgets WHERE category_id=?", (cat["Ausgaben"],)).fetchone()[0] == 0)
+check("Buchungen hängen nach dem Umhängen an der Zielkategorie",
+      not rejected(dele, REASSIGN, (cat["Haustier"], cat["Ausgaben"]))
+      and dele.execute("SELECT COUNT(*) FROM transactions WHERE category_id=?", (cat["Haustier"],)).fetchone()[0] == 1)
+check("nach dem Umhängen ist die Quelle löschbar", not rejected(dele, "DELETE FROM categories WHERE id=?", (cat["Ausgaben"],)))
+
 # ---------------------------------------------------------------- 3. Papierkorb & View
 print("Papierkorb und v_effective")
 conn.execute("UPDATE transactions SET deleted_at='2026-12-11T10:00:00Z' WHERE amount_cents=500")
