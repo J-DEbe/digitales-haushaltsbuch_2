@@ -9,6 +9,7 @@ public final class DatabaseManager {
     public let ledger: LedgerRepository
     public let rules: RuleRepository
     public let budgets: BudgetRepository
+    public let reportTabs: ReportTabsRepository
     let database: SQLiteDatabase
 
     /// Öffnet die Datenbankdatei (wird angelegt, falls sie fehlt) und bringt sie auf den neuesten Stand.
@@ -25,6 +26,7 @@ public final class DatabaseManager {
         self.ledger = SQLiteLedgerRepository(db)
         self.rules = SQLiteRuleRepository(db)
         self.budgets = SQLiteBudgetRepository(db)
+        self.reportTabs = SQLiteReportTabsRepository(db)
 
         try db.migrate { [self] in
             try backup(to: backups.appendingPathComponent("vor-update-\(Self.stamp()).sqlite"))

@@ -16,7 +16,7 @@ Sources/App/
     ├── Bookings/    Buchungen + Editor (inkl. Fremdwährung mit Kurs) + Papierkorb
     ├── Categories/  Kategorien + Stichwort-Regeln
     ├── Budgets/     Monats- und Jahresansicht + Editor
-    ├── Reports/     Jahresübersicht
+    ├── Reports/     Jahresübersicht mit konfigurierbaren Tabs (alle / alle außer … / nur …)
     └── Help/        Hilfe: Datenort (+ „Datenort ändern“), Sicherungen, Datenbank-Import, App-Info
 ```
 

@@ -11,6 +11,7 @@ Reines Swift, nur Foundation. Kennt weder SQLite noch SwiftUI. Alles hier ist oh
 | `Currency.swift` | `Currency` (ISO-4217-Code + Anzeige-Zeichen), `.eur`, `catalog` für die Auswahl im Dialog |
 | `ExchangeRate.swift` | `ExchangeRate` (Kurs als ganze Zahl „ppm“: Euro je 1 Einheit × 1 000 000) mit `euroCents(from:)`, `parse`, `format`; `ExchangeRateProviding` (Schnittstelle für spätere automatische Kurse) |
 | `Models.swift` | `Kind`, `BookingCategory`, `Booking` (inkl. `currency`, `rate`, `euroCents`), `BookingDraft`, `KeywordRule`, `Totals`, `YearlyReport` … |
+| `ReportTabs.swift` | `ReportTab` + `ReportCategoryScope` (Tabs der Auswertung: alle / alle außer … / nur …), `YearlyReport.applying(_:)` (Zeilen filtern, Summen rechnen sich neu), `ReportTabsRepository` (Speicher-Schnittstelle) |
 | `Errors.swift` | `LedgerError` (`.invalid` für Eingaben, `.database` für Datenbankfehler) |
 | `Repositories.swift` | **Schnittstellen zur Datenhaltung** (Protokolle), die HBStore umsetzt |
 | `LedgerService.swift` | Fachregeln für Kategorien, Buchungen, Summen, Jahresauswertung, Regeln |
