@@ -9,6 +9,14 @@ public enum ReportCategoryScope: Hashable, Sendable, Codable {
     case only(categoryIDs: Set<Int64>)
 }
 
+/// Anzeigart eines Auswertungs-Tabs: Tabelle oder eines der beiden Diagramme.
+/// Wird pro Tab gemerkt und mit den Tabs zusammen gespeichert.
+public enum ReportTabDisplay: String, CaseIterable, Hashable, Sendable, Codable {
+    case table
+    case monthlyChart     // Diagramm: Monatsverlauf des gewählten Jahres
+    case yearlyChart      // Diagramm: ein Punkt je Jahr, plus Prognose
+}
+
 /// Ein Tab der Ansicht „Auswertungen“: Name und Kategorie-Auswahl. Die Tab-Liste wird
 /// komplett als JSON-Dokument in der Datenbank gespeichert (settings-Tabelle, Schlüssel
 /// `report_tabs`). Sie liegt damit bei den Haushaltsdaten: Backups decken sie ab, sie
@@ -17,11 +25,35 @@ public struct ReportTab: Identifiable, Hashable, Sendable, Codable {
     public let id: UUID
     public var name: String
     public var scope: ReportCategoryScope
+    /// Anzeigart; ältere gespeicherte Tabs ohne dieses Feld gelten als Tabelle.
+    public var display: ReportTabDisplay
 
-    public init(id: UUID = UUID(), name: String, scope: ReportCategoryScope) {
+    public init(id: UUID = UUID(), name: String, scope: ReportCategoryScope,
+                display: ReportTabDisplay = .table) {
         self.id = id
         self.name = name
         self.scope = scope
+        self.display = display
+    }
+
+    // Explizites Codable: `display` fehlte in früher gespeicherten Dokumenten;
+    // beim Decode gilt dann .table, damit bestehende Tabs unverändert laden.
+    private enum CodingKeys: String, CodingKey { case id, name, scope, display }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        scope = try container.decode(ReportCategoryScope.self, forKey: .scope)
+        display = try container.decodeIfPresent(ReportTabDisplay.self, forKey: .display) ?? .table
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(scope, forKey: .scope)
+        try container.encode(display, forKey: .display)
     }
 
     /// Der Tab, der automatisch angelegt wird, solange noch keine Tabs existieren.

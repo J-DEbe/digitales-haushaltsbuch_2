@@ -87,4 +87,26 @@ final class ReportTabsTests: XCTestCase {
         XCTAssertEqual(first.scope, .all)
         XCTAssertNotEqual(first.id, second.id)   // jede Instanz bekommt eine eigene ID
     }
+
+    func testDisplaySurvivesJsonRoundTrip() throws {
+        let tabs = [
+            ReportTab(name: "Tabelle", scope: .all, display: .table),
+            ReportTab(name: "Monatsdiagramm", scope: .only(categoryIDs: [1]), display: .monthlyChart),
+            ReportTab(name: "Mehrjahresdiagramm", scope: .excluding(categoryIDs: [2]), display: .yearlyChart),
+        ]
+        let data = try JSONEncoder().encode(tabs)
+        XCTAssertEqual(try JSONDecoder().decode([ReportTab].self, from: data), tabs)
+    }
+
+    func testLegacyTabJsonWithoutDisplayDecodesAsTable() throws {
+        // Früher gespeicherte Dokumente kennen das Feld `display` nicht; sie müssen
+        // unverändert laden und gelten dann als Tabelle.
+        let data = try JSONEncoder().encode([ReportTab(name: "Alt", scope: .all)])
+        var object = try JSONSerialization.jsonObject(with: data) as! [[String: Any]]
+        object[0].removeValue(forKey: "display")
+        let legacyData = try JSONSerialization.data(withJSONObject: object)
+        let decoded = try JSONDecoder().decode([ReportTab].self, from: legacyData)
+        XCTAssertEqual(decoded.first?.name, "Alt")
+        XCTAssertEqual(decoded.first?.display, .table)
+    }
 }
