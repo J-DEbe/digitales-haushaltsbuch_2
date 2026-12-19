@@ -87,6 +87,38 @@ final class BudgetMathTests: XCTestCase {
         XCTAssertEqual(BudgetService.adjust(months: [0, 0], by: 500), [250, 250])
     }
 
+    func testProgressTargetFollowsTheMonthlySpread() {
+        // 900 von 1000 für Januar geplant → im Januar sollen 90 % verbraucht sein.
+        let budgets = [900] + Array(repeating: 10, count: 10) + [0]   // Summe 1000
+        let ok = BudgetProgress(spentCents: 900, monthlyBudgets: budgets, targetMonth: 1)!
+        XCTAssertEqual(ok.targetFraction, 0.9, accuracy: 0.0001)
+        XCTAssertEqual(ok.usedFraction, 0.9, accuracy: 0.0001)
+        XCTAssertFalse(ok.overTarget)     // gleich viel wie geplant → noch nicht über
+        // Ein Cent mehr → über der Soll-Linie.
+        let over = BudgetProgress(spentCents: 901, monthlyBudgets: budgets, targetMonth: 1)!
+        XCTAssertTrue(over.overTarget)
+        // Später im Jahr wächst das Soll: bis Dezember ist das ganze Budget fällig.
+        let december = BudgetProgress(spentCents: 0, monthlyBudgets: budgets, targetMonth: 12)!
+        XCTAssertEqual(december.targetFraction, 1.0, accuracy: 0.0001)
+        // Gleichmäßig verteilt (1000 je Monat): im März soll ein Viertel planmäßig sein.
+        let even = BudgetProgress(spentCents: 12_000, monthlyBudgets: Array(repeating: 1000, count: 12), targetMonth: 3)!
+        XCTAssertEqual(even.targetFraction, 0.25, accuracy: 0.0001)
+        XCTAssertTrue(even.overTarget)    // nach 3 Monaten das ganze Jahr verbraucht
+    }
+
+    func testProgressWithoutYearBudgetIsNil() {
+        XCTAssertNil(BudgetProgress(spentCents: 500, monthlyBudgets: Array(repeating: 0, count: 12), targetMonth: 6))
+    }
+
+    func testTargetMonthRule() throws {
+        let today = try XCTUnwrap(CalendarDate(year: 2026, month: 12, day: 18))
+        XCTAssertEqual(BudgetService.targetMonth(year: 2024, today: today), 12)   // fertig
+        XCTAssertEqual(BudgetService.targetMonth(year: 2026, today: today), 12)   // laufendes Jahr: Monat inkl.
+        let june = try XCTUnwrap(CalendarDate(year: 2026, month: 6, day: 1))
+        XCTAssertEqual(BudgetService.targetMonth(year: 2026, today: june), 6)
+        XCTAssertNil(BudgetService.targetMonth(year: 2027, today: today))         // Zukunft: nichts vergangen
+    }
+
     func testStatus() {
         XCTAssertEqual(BudgetMonth(month: 1, budget: 10000, carryIn: 0, spent: 7900).status, .ok)
         XCTAssertEqual(BudgetMonth(month: 1, budget: 10000, carryIn: 0, spent: 8000).status, .warning)

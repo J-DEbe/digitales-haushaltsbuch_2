@@ -187,7 +187,11 @@ struct BudgetsView: View {
     // MARK: Jahresansicht
 
     private var yearView: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        // Wie weit ist das gewählte Jahr heute? Vergangenes Jahr: fertig; Zukunft: nichts vergangen.
+        let targetMonth = BudgetService.targetMonth(year: year, today: .today)
+        // Soll-Kurve der Gesamtzeile: die Monatsbudgets aller Budgetzeilen summiert.
+        let totalBudgets = (1...12).map { plan.total(month: $0).budget }
+        return VStack(alignment: .leading, spacing: 10) {
             ScrollView([.horizontal, .vertical]) {
                 Grid(alignment: .trailing, horizontalSpacing: 14, verticalSpacing: 6) {
                     GridRow {
@@ -212,6 +216,11 @@ struct BudgetsView: View {
                                     .buttonStyle(.borderless).help("Budget in \(year) entfernen")
                             }
                         }
+                        GridRow {
+                            progressCell(spentCents: line.yearSpent, monthlyBudgets: line.months.map(\.budget),
+                                         targetMonth: targetMonth)
+                                .gridCellColumns(16)
+                        }
                     }
                     Divider()
                     GridRow {
@@ -222,6 +231,11 @@ struct BudgetsView: View {
                         Text("")
                     }
                     .fontWeight(.semibold)
+                    GridRow {
+                        progressCell(spentCents: plan.yearSpent, monthlyBudgets: totalBudgets,
+                                     targetMonth: targetMonth)
+                            .gridCellColumns(16)
+                    }
                     if !plan.unbudgeted.isEmpty {
                         Divider()
                         GridRow {
@@ -254,6 +268,23 @@ struct BudgetsView: View {
             }
             Text("Die Monatswerte zeigen das verbleibende Budget am Monatsende (inkl. Übertrag). Rot = überzogen. Unter „Ohne Budget“: Ausgaben ohne Budget, rot = gebuchter Betrag.")
                 .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    /// Fortschrittszeile unter einer Budget-Zeile (oder unter „Gesamt“): Balken mit Soll-Marke.
+    /// Kein Balken ohne Jahresbudget; zukünftige Jahre zeigen einen leeren grauen Balken.
+    private func progressCell(spentCents: Int, monthlyBudgets: [Int], targetMonth: Int?) -> some View {
+        Group {
+            if let targetMonth, let progress = BudgetProgress(spentCents: spentCents,
+                                                              monthlyBudgets: monthlyBudgets,
+                                                              targetMonth: targetMonth) {
+                ProgressBarWithTarget(usedFraction: progress.usedFraction,
+                                      targetFraction: progress.targetFraction)
+            } else if targetMonth == nil && monthlyBudgets.reduce(0, +) > 0 {
+                ProgressBarWithTarget(usedFraction: 0, targetFraction: 0, idle: true)
+            } else {
+                EmptyView()
+            }
         }
     }
 

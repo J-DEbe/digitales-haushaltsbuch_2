@@ -102,6 +102,34 @@ public struct BudgetPlan: Sendable {
     public var yearSpent: Int { lines.reduce(0) { $0 + $1.yearSpent } }
 }
 
+/// Wie viel von einem Jahresbudget ist verbraucht – und wie viel sollte es bis hierhin sein?
+/// Reine abgeleitete Werte (keine Speicherung): `usedFraction` = ausgegeben ÷ Jahresbudget
+/// (kann über 1 liegen), `targetFraction` = planmäßiger Anteil bis `targetMonth` – die
+/// kumulierten Monatsbeträge bis (und inklusive) dieses Monats ÷ Jahresbudget. Dadurch passt
+/// die Soll-Linie auch zu ungleichmäßig verteilten Budgets: Sind 90 % für Januar geplant,
+/// sind 90 % Verbrauch im Januar noch planmäßig.
+public struct BudgetProgress: Equatable, Sendable {
+    public let usedFraction: Double
+    public let targetFraction: Double
+
+    /// Ob schon über der Soll-Linie verbraucht (die Ansicht färbt dann rot).
+    public var overTarget: Bool { usedFraction > targetFraction }
+
+    /// `nil`, wenn kein Jahresbudget geplant ist (nichts, woran man messen könnte).
+    public init?(spentCents: Int, monthlyBudgets: [Int], targetMonth: Int) {
+        let yearBudget = monthlyBudgets.reduce(0, +)
+        guard yearBudget > 0 else { return nil }
+        let planned = monthlyBudgets.prefix(max(0, min(targetMonth, 12))).reduce(0, +)
+        usedFraction = Double(spentCents) / Double(yearBudget)
+        targetFraction = Double(planned) / Double(yearBudget)
+    }
+
+    /// Fortschritt einer Budget-Zeile.
+    public static func line(_ line: BudgetLine, targetMonth: Int) -> BudgetProgress? {
+        BudgetProgress(spentCents: line.yearSpent, monthlyBudgets: line.months.map(\.budget), targetMonth: targetMonth)
+    }
+}
+
 /// Jahresbudgets je Kategorie, aufgeteilt auf Monate, mit Übertrag innerhalb des Jahres.
 ///
 /// Regel: Was in einem Monat übrig bleibt oder fehlt, kann in den Folgemonat übergehen –
@@ -121,6 +149,16 @@ public final class BudgetService {
     /// Ob `year` als Budgetjahr gültig ist. Jedes Jahr in dieser Spanne ist planbar –
     /// auch Jahre ohne Buchungen oder Budgets (z. B. zum Nachtragen historischer Budgets).
     public static func isValidYear(_ year: Int) -> Bool { (minYear...maxYear).contains(year) }
+
+    /// Wie weit ist das Jahr `year` heute? Ein vergangenes Jahr ist fertig (12), im
+    /// laufenden Jahr gilt der aktuelle Monat (inklusive – sein Budget soll vollständig
+    /// planmäßig sein), in der Zukunft ist noch nichts vergangen (`nil`). Kalendersjahr,
+    /// passend zu den Monatsbudgets.
+    public static func targetMonth(year: Int, today: CalendarDate) -> Int? {
+        if year < today.year { return 12 }
+        if year == today.year { return today.month }
+        return nil
+    }
 
     public init(budgets: BudgetRepository, ledger: LedgerRepository, defaultPolicy: BudgetPolicy = .standard) {
         self.budgetRepository = budgets

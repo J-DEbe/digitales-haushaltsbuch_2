@@ -4,7 +4,8 @@ Lokales Haushaltsbuch für den Mac. Einnahmen und Ausgaben erfassen, nach Monat/
 pro Jahr nur die ausgewählten Kategorien budgetieren (Übertrag je Monat nach den Regeln des
 jeweiligen Budgets einstellbar, Überzüge lassen sich mit einem Fenster ausgleichen – verteilt,
 Jahresbudget erhöhen oder manuell; jedes Jahr separat ansehbar, historische Budgets jederzeit
-nachtragbar).
+nachtragbar). Die Jahresansicht zeigt je Budget einen Fortschrittsbalken mit Soll-Marke
+(gebraucht | Soll – gefolgt der monatlichen Verteilung, grün unter bzw. rot über der Linie).
 Die Auswertungen zeigen jeden konfigurierbaren Tab als Tabelle oder als Liniendiagramm
 (Monatsverlauf oder alle Jahre, jeweils mit Prognose bis Jahresende bzw. ins nächste Jahr).
 Buchungen können auch in Fremdwährungen (z. B. USD) mit eigenem

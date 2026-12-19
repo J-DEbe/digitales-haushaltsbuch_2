@@ -74,6 +74,49 @@ struct PromptSheet: View {
     }
 }
 
+/// Fortschrittsbalken mit Soll-Marke: gefüllt mit dem verbrauchten Anteil, eine Linie
+/// markiert den planmäßigen Anteil bis hierhin. Grün, solange nicht über der Marke,
+/// rot darüber; daneben klein „gebraucht % | Soll %“. Reine Anzeige – die Werte kommen
+/// aus der Domäne (z. B. `BudgetProgress`), damit andere Ansichten den Baustein wiederverwenden können.
+struct ProgressBarWithTarget: View {
+    /// Verbrauchter Anteil (darf über 1 liegen; die Füllung wird bei 100 % gekappt).
+    let usedFraction: Double
+    /// Planmäßiger Anteil bis zum aktuellen Zeitpunkt (Soll-Marke, 0 … 1).
+    let targetFraction: Double
+    /// Noch nichts vergangen (zukünftiges Jahr): leerer grauer Balken mit „0 % | 0 %“.
+    var idle = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.quaternary)
+                    Capsule()
+                        .fill(fillColor)
+                        .frame(width: geo.size.width * fillFraction)
+                    Rectangle()
+                        .fill(.primary.opacity(0.55))
+                        .frame(width: 2)
+                        .offset(x: geo.size.width * markerFraction)
+                }
+            }
+            .frame(height: 6)
+            Text(idle ? "0 % | 0 %"
+                      : "\(Int((usedFraction * 100).rounded())) % | \(Int((targetFraction * 100).rounded())) %")
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(idle ? Color.secondary : (overTarget ? Color.red : Color.secondary))
+        }
+    }
+
+    private var overTarget: Bool { usedFraction > targetFraction }
+    private var fillFraction: Double { min(max(usedFraction, 0), 1) }
+    private var markerFraction: Double { min(max(targetFraction, 0), 1) }
+    private var fillColor: Color {
+        if idle { return Color.secondary.opacity(0.4) }
+        return overTarget ? .red : .green
+    }
+}
+
 /// Betrag, rechtsbündig, mit gleich breiten Ziffern. `currency` nil = Euro.
 struct MoneyText: View {
     let cents: Int

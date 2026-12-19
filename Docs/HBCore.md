@@ -40,6 +40,7 @@ BudgetService(budgets:ledger:defaultPolicy:)
   overspentMonth(categoryID:year:month:) -> BudgetMonth?   overspendWarning(...) -> BudgetLine?
   applyOverspend(categoryID:year:month:action:)   // .spreadOverrun / .increaseYearly(cents:)
   static rollover(budget:spent:policy:)   static split(yearlyCents:)   static adjust(months:by:)
+  static targetMonth(year:today:) -> Int?
 ```
 
 **Die Datenhaltung muss diese Protokolle erfüllen** (`LedgerRepository`, `RuleRepository`, `BudgetRepository`).
@@ -71,7 +72,13 @@ Repositories enthalten *keine* Fachregeln, nur Speichern und Lesen.
   ± 1. Jedes Jahr von `minYear` bis `maxYear` (1900–9999, s. DB-CHECK) ist per `isValidYear` planbar – auch Jahre
   ohne Buchungen, damit historische Budgets nachtragbar sind; die Schreibwege lehnen Jahre außerhalb
   dieser Spanne mit deutscher Meldung ab.
-- Statistiken (`totals`, `yearlyReport`, Budget-„ausgegeben“) zählen *wirksame* Beträge ohne Papierkorb – immer in Euro.
+- **Budget-Fortschritt (`BudgetProgress`):** abgeleiteter Vergleich „gebraucht | Soll" – `usedFraction` =
+  Σ Ausgaben ÷ Jahresbudget (kann über 1 liegen), `targetFraction` = kumulierte Monatsbudgets bis
+  `targetMonth` ÷ Jahresbudget. Die Soll-Linie folgt damit der monatlichen Verteilung: Sind 90 % für Januar
+  geplant, sind 90 % Verbrauch im Januar noch planmäßig. `BudgetService.targetMonth(year:today:)` liefert die
+  allgemeine Regel (vergangenes Jahr → 12, laufendes Jahr → aktueller Monat inkl., Zukunft → `nil`);
+  `BudgetProgress.line(_:targetMonth:)` rechnet eine Budget-Zeile, `nil` gibt es nur ohne Jahresbudget.
+- Statistiken (`totals`, `yearlyReport`, Budget-„ausgegeben") zählen *wirksame* Beträge ohne Papierkorb – immer in Euro.
 
 ## Erweitern
 
