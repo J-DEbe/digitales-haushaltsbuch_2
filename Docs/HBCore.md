@@ -40,7 +40,7 @@ BudgetService(budgets:ledger:defaultPolicy:)
   overspentMonth(categoryID:year:month:) -> BudgetMonth?   overspendWarning(...) -> BudgetLine?
   applyOverspend(categoryID:year:month:action:)   // .spreadOverrun / .increaseYearly(cents:)
   static rollover(budget:spent:policy:)   static split(yearlyCents:)   static adjust(months:by:)
-  static targetMonth(year:today:) -> Int?
+  static targetMonth(year:today:) -> Int?   static elapsed(year:today:) -> (month, dayFraction)?
 ```
 
 **Die Datenhaltung muss diese Protokolle erfüllen** (`LedgerRepository`, `RuleRepository`, `BudgetRepository`).
@@ -73,11 +73,13 @@ Repositories enthalten *keine* Fachregeln, nur Speichern und Lesen.
   ohne Buchungen, damit historische Budgets nachtragbar sind; die Schreibwege lehnen Jahre außerhalb
   dieser Spanne mit deutscher Meldung ab.
 - **Budget-Fortschritt (`BudgetProgress`):** abgeleiteter Vergleich „gebraucht | Soll" – `usedFraction` =
-  Σ Ausgaben ÷ Jahresbudget (kann über 1 liegen), `targetFraction` = kumulierte Monatsbudgets bis
-  `targetMonth` ÷ Jahresbudget. Die Soll-Linie folgt damit der monatlichen Verteilung: Sind 90 % für Januar
-  geplant, sind 90 % Verbrauch im Januar noch planmäßig. `BudgetService.targetMonth(year:today:)` liefert die
-  allgemeine Regel (vergangenes Jahr → 12, laufendes Jahr → aktueller Monat inkl., Zukunft → `nil`);
-  `BudgetProgress.line(_:targetMonth:)` rechnet eine Budget-Zeile, `nil` gibt es nur ohne Jahresbudget.
+  Σ Ausgaben ÷ Jahresbudget (kann über 1 liegen), `targetFraction` = planmäßiger Anteil bis heute: die vollen
+  Monatsbeträge aller abgeschlossenen Monate plus der Tagesanteil (`dayFraction`, Tag ÷ Tage im Monat) im
+  laufenden Monat, geteilt durch das Jahresbudget. Das Soll folgt damit der monatlichen Verteilung **und** ist
+  tagesgenau (am 18.12. ist 18/31 des Dezember fällig). `BudgetService.elapsed(year:today:)` liefert die
+  allgemeine Regel (vergangenes Jahr → Monat 12/voll, laufendes Jahr → Monat + Tagesanteil, Zukunft → `nil`;
+  `targetMonth` ist deren Monat); `BudgetProgress.line(_:targetMonth:dayFraction:)` rechnet eine Budget-Zeile,
+  `nil` gibt es nur ohne Jahresbudget.
 - Statistiken (`totals`, `yearlyReport`, Budget-„ausgegeben") zählen *wirksame* Beträge ohne Papierkorb – immer in Euro.
 
 ## Erweitern

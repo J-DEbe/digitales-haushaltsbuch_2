@@ -104,10 +104,10 @@ public struct BudgetPlan: Sendable {
 
 /// Wie viel von einem Jahresbudget ist verbraucht – und wie viel sollte es bis hierhin sein?
 /// Reine abgeleitete Werte (keine Speicherung): `usedFraction` = ausgegeben ÷ Jahresbudget
-/// (kann über 1 liegen), `targetFraction` = planmäßiger Anteil bis `targetMonth` – die
-/// kumulierten Monatsbeträge bis (und inklusive) dieses Monats ÷ Jahresbudget. Dadurch passt
-/// die Soll-Linie auch zu ungleichmäßig verteilten Budgets: Sind 90 % für Januar geplant,
-/// sind 90 % Verbrauch im Januar noch planmäßig.
+/// (kann über 1 liegen), `targetFraction` = planmäßiger Anteil bis jetzt – die vollen
+/// Monatsbeträge aller abgeschlossenen Monate plus `dayFraction` des Monatsbetrags im
+/// `targetMonth`-Monat, geteilt durch das Jahresbudget. Das Soll folgt damit der monatlichen
+/// Verteilung und ist tagesgenau: Am 18.12. soll der Anteil von 18/31 Dezember erreicht sein.
 public struct BudgetProgress: Equatable, Sendable {
     public let usedFraction: Double
     public let targetFraction: Double
@@ -116,17 +116,22 @@ public struct BudgetProgress: Equatable, Sendable {
     public var overTarget: Bool { usedFraction > targetFraction }
 
     /// `nil`, wenn kein Jahresbudget geplant ist (nichts, woran man messen könnte).
-    public init?(spentCents: Int, monthlyBudgets: [Int], targetMonth: Int) {
+    /// `dayFraction` (0 … 1, standardmäßig 1) ist der bis heute vergangene Anteil des
+    /// `targetMonth`-Monats; abgeschlossene Monate davor zählen vollständig.
+    public init?(spentCents: Int, monthlyBudgets: [Int], targetMonth: Int, dayFraction: Double = 1) {
         let yearBudget = monthlyBudgets.reduce(0, +)
         guard yearBudget > 0 else { return nil }
-        let planned = monthlyBudgets.prefix(max(0, min(targetMonth, 12))).reduce(0, +)
+        let month = max(0, min(targetMonth, 12))
+        let complete = monthlyBudgets.prefix(max(0, month - 1)).reduce(0, +)
+        let current = month > 0 ? Double(monthlyBudgets[month - 1]) * min(max(dayFraction, 0), 1) : 0
         usedFraction = Double(spentCents) / Double(yearBudget)
-        targetFraction = Double(planned) / Double(yearBudget)
+        targetFraction = (Double(complete) + current) / Double(yearBudget)
     }
 
     /// Fortschritt einer Budget-Zeile.
-    public static func line(_ line: BudgetLine, targetMonth: Int) -> BudgetProgress? {
-        BudgetProgress(spentCents: line.yearSpent, monthlyBudgets: line.months.map(\.budget), targetMonth: targetMonth)
+    public static func line(_ line: BudgetLine, targetMonth: Int, dayFraction: Double = 1) -> BudgetProgress? {
+        BudgetProgress(spentCents: line.yearSpent, monthlyBudgets: line.months.map(\.budget),
+                       targetMonth: targetMonth, dayFraction: dayFraction)
     }
 }
 
@@ -150,14 +155,20 @@ public final class BudgetService {
     /// auch Jahre ohne Buchungen oder Budgets (z. B. zum Nachtragen historischer Budgets).
     public static func isValidYear(_ year: Int) -> Bool { (minYear...maxYear).contains(year) }
 
-    /// Wie weit ist das Jahr `year` heute? Ein vergangenes Jahr ist fertig (12), im
-    /// laufenden Jahr gilt der aktuelle Monat (inklusive – sein Budget soll vollständig
-    /// planmäßig sein), in der Zukunft ist noch nichts vergangen (`nil`). Kalendersjahr,
-    /// passend zu den Monatsbudgets.
-    public static func targetMonth(year: Int, today: CalendarDate) -> Int? {
-        if year < today.year { return 12 }
-        if year == today.year { return today.month }
+    /// Wie weit ist das Jahr `year` heute? Vergangenes Jahr: fertig (Monat 12, voller Anteil).
+    /// Laufendes Jahr: der aktuelle Monat plus sein bis heute vergangener Tagesanteil
+    /// (Tag ÷ Tage im Monat – tagesgenau, z. B. am 18.12. ist 18/31 des Dezember vergangen).
+    /// Zukunft: `nil` (nichts vergangen). Kalendersjahr, passend zu den Monatsbudgets.
+    public static func elapsed(year: Int, today: CalendarDate) -> (month: Int, dayFraction: Double)? {
+        if year < today.year { return (12, 1) }
+        if year == today.year { return (today.month, Double(today.day) / Double(CalendarDate.daysIn(year: today.year, month: today.month))) }
         return nil
+    }
+
+    /// Bis zu welchem Monat (und Tagesanteil) ist das Jahr `year` heute vergangen
+    /// (s. `elapsed`); `nil` in der Zukunft.
+    public static func targetMonth(year: Int, today: CalendarDate) -> Int? {
+        elapsed(year: year, today: today)?.month
     }
 
     public init(budgets: BudgetRepository, ledger: LedgerRepository, defaultPolicy: BudgetPolicy = .standard) {

@@ -187,8 +187,8 @@ struct BudgetsView: View {
     // MARK: Jahresansicht
 
     private var yearView: some View {
-        // Wie weit ist das gewählte Jahr heute? Vergangenes Jahr: fertig; Zukunft: nichts vergangen.
-        let targetMonth = BudgetService.targetMonth(year: year, today: .today)
+        // Wie weit ist das gewählte Jahr heute vergangen (tagesgenau)? Zukunft: nichts vergangen.
+        let elapsed = BudgetService.elapsed(year: year, today: .today)
         // Soll-Kurve der Gesamtzeile: die Monatsbudgets aller Budgetzeilen summiert.
         let totalBudgets = (1...12).map { plan.total(month: $0).budget }
         return VStack(alignment: .leading, spacing: 10) {
@@ -218,7 +218,7 @@ struct BudgetsView: View {
                         }
                         GridRow {
                             progressCell(spentCents: line.yearSpent, monthlyBudgets: line.months.map(\.budget),
-                                         targetMonth: targetMonth)
+                                         elapsed: elapsed)
                                 .gridCellColumns(16)
                         }
                     }
@@ -233,7 +233,7 @@ struct BudgetsView: View {
                     .fontWeight(.semibold)
                     GridRow {
                         progressCell(spentCents: plan.yearSpent, monthlyBudgets: totalBudgets,
-                                     targetMonth: targetMonth)
+                                     elapsed: elapsed)
                             .gridCellColumns(16)
                     }
                     if !plan.unbudgeted.isEmpty {
@@ -273,14 +273,17 @@ struct BudgetsView: View {
 
     /// Fortschrittszeile unter einer Budget-Zeile (oder unter „Gesamt“): Balken mit Soll-Marke.
     /// Kein Balken ohne Jahresbudget; zukünftige Jahre zeigen einen leeren grauen Balken.
-    private func progressCell(spentCents: Int, monthlyBudgets: [Int], targetMonth: Int?) -> some View {
+    /// `elapsed` (s. `BudgetService.elapsed`) steuert Monat und Tagesanteil des Soll.
+    private func progressCell(spentCents: Int, monthlyBudgets: [Int],
+                              elapsed: (month: Int, dayFraction: Double)?) -> some View {
         Group {
-            if let targetMonth, let progress = BudgetProgress(spentCents: spentCents,
-                                                              monthlyBudgets: monthlyBudgets,
-                                                              targetMonth: targetMonth) {
+            if let elapsed, let progress = BudgetProgress(spentCents: spentCents,
+                                                          monthlyBudgets: monthlyBudgets,
+                                                          targetMonth: elapsed.month,
+                                                          dayFraction: elapsed.dayFraction) {
                 ProgressBarWithTarget(usedFraction: progress.usedFraction,
                                       targetFraction: progress.targetFraction)
-            } else if targetMonth == nil && monthlyBudgets.reduce(0, +) > 0 {
+            } else if elapsed == nil && monthlyBudgets.reduce(0, +) > 0 {
                 ProgressBarWithTarget(usedFraction: 0, targetFraction: 0, idle: true)
             } else {
                 EmptyView()
