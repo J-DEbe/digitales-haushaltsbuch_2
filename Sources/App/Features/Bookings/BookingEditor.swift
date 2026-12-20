@@ -6,8 +6,11 @@ import HBCore
 /// solange man nicht selbst eine gewählt hat.
 struct BookingEditor: View {
     let booking: Booking?
-    /// Wird nach dem Speichern mit der gespeicherten Buchung aufgerufen (Anzeige springt zu ihrem Monat).
-    let onSaved: (BookingDraft) -> Void
+    /// Wird nach dem Speichern aufgerufen (Anzeige springt zum Monat der Buchung). Das
+    /// zweite Argument meldet, ob der Zielmonat der Kategorie schon VOR dieser Buchung
+    /// überzogen war – nur die Buchung, die erst überzieht, soll das Überzug-Fenster
+    /// auslösen, nicht jede weitere Buchung in einem bereits überzogenen Monat.
+    let onSaved: (BookingDraft, _ monthWasAlreadyOver: Bool) -> Void
 
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -25,7 +28,7 @@ struct BookingEditor: View {
     @State private var knownPersons: [String] = []
     @State private var errorMessage: String?
 
-    init(booking: Booking?, onSaved: @escaping (BookingDraft) -> Void) {
+    init(booking: Booking?, onSaved: @escaping (BookingDraft, Bool) -> Void) {
         self.booking = booking
         self.onSaved = onSaved
         _kind = State(initialValue: booking?.kind ?? .expense)
@@ -181,9 +184,15 @@ struct BookingEditor: View {
             let draft = BookingDraft(id: booking?.id, date: CalendarDate(date), amountCents: try Money.parse(amountText),
                                      kind: kind, categoryID: categoryID, description: note, person: person,
                                      currency: currency, rate: rate)
+            // War der Zielmonat schon überzogen, bevor diese Buchung gespeichert wird?
+            // (Die alte Buchung zählt dabei noch mit – das ist der Zustand VOR dem Speichern.)
+            // Nur wenn JA: das Überzug-Fenster darf später ausgelöst werden.
+            let monthWasAlreadyOver = draft.kind == .expense && categoryID > 0
+                && (try? model.budgets.overspentMonth(categoryID: categoryID,
+                                                      year: draft.date.year, month: draft.date.month)) != nil
             try model.ledger.save(draft)
             model.didChange()
-            onSaved(draft)
+            onSaved(draft, monthWasAlreadyOver)
             dismiss()
         } catch {
             errorMessage = error.localizedDescription

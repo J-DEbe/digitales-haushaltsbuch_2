@@ -24,6 +24,8 @@ struct BudgetsView: View {
     @State private var message: String?
     /// Ob die Sektion „Ohne Budget“ ausgeklappt ist (geklappt standardmäßig).
     @State private var showUnbudgeted = false
+    /// Das Überzug-Fenster für eine overzogene Kategorie (Antippen roher Monatszellen).
+    @State private var overspend: OverspendInfo?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -51,6 +53,9 @@ struct BudgetsView: View {
         .onChange(of: year) { _, _ in load() }
         .sheet(item: $editing) { category in
             BudgetEditor(category: category, year: year)
+        }
+        .sheet(item: $overspend) { info in
+            OverspendSheet(info: info)
         }
         .sheet(isPresented: $adding) {
             BudgetCategoryPicker(year: year, candidates: candidates,
@@ -121,7 +126,11 @@ struct BudgetsView: View {
                     ForEach(plan.lines) { line in
                         GridRow {
                             Text(line.category.name)
-                            ForEach(0..<12, id: \.self) { remainingCell(line.months[$0]) }
+                            ForEach(0..<12, id: \.self) { index in
+                                remainingCell(line.months[index]) { month in
+                                    openOverspend(categoryID: line.category.id, month: month)
+                                }
+                            }
                             MoneyText(cents: line.yearBudget, dashForZero: true)
                             MoneyText(cents: line.yearSpent, dashForZero: true)
                             HStack(spacing: 6) {
@@ -181,7 +190,7 @@ struct BudgetsView: View {
                     }
                 }
             }
-            Text("Die Monatswerte zeigen das verbleibende Budget am Monatsende (inkl. Übertrag). Rot = überzogen. Unter „Ohne Budget“: Ausgaben ohne Budget, rot = gebuchter Betrag.")
+            Text("Die Monatswerte zeigen das verbleibende Budget am Monatsende (inkl. Übertrag). Rot = überzogen – Antippen öffnet das Fenster, den Überzug zu behandeln. Unter „Ohne Budget“: Ausgaben ohne Budget, rot = gebuchter Betrag.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }
@@ -206,12 +215,23 @@ struct BudgetsView: View {
         }
     }
 
-    private func remainingCell(_ data: BudgetMonth) -> some View {
+    /// Zelle mit dem verbleibenden Monatswert. `onOverspend` (nur Kategorie-Zeilen):
+    /// überzogene Zellen werden antippbar und öffnen das Überzug-Fenster – die
+    /// Gesamt-Zeile lässt den Handler weg (dahinter steht keine einzelne Kategorie).
+    @ViewBuilder
+    private func remainingCell(_ data: BudgetMonth, onOverspend: ((Int) -> Void)? = nil) -> some View {
         let isEmpty = data.budget == 0 && data.carryIn == 0 && data.spent == 0
-        return Text(isEmpty ? "–" : Money.format(data.remaining, symbol: false))
+        let content = Text(isEmpty ? "–" : Money.format(data.remaining, symbol: false))
             .monospacedDigit()
             .foregroundStyle(isEmpty ? Color.secondary : (data.remaining < 0 ? Color.red : Color.primary))
             .frame(maxWidth: .infinity, alignment: .trailing)
+        if let onOverspend, data.remaining < 0 {
+            content
+                .onTapGesture { onOverspend(data.month) }
+                .help("Überzug ansehen und behandeln …")
+        } else {
+            content
+        }
     }
 
     /// Zelle der „Ohne Budget“-Sektion: der gebuchte Betrag des Monats (rot, wenn gebucht).
@@ -223,6 +243,15 @@ struct BudgetsView: View {
     }
 
     // MARK: Laden und Aktionen
+
+    /// Öffnet das Überzug-Fenster für eine überzogene Kategorie (Antippen roher
+    /// Monatszellen). Manuell initiiert – die Warneinstellung `warnOnOverspend` steuert
+    /// nur das automatische Popup nach Buchungen und blockiert hier nichts.
+    private func openOverspend(categoryID: Int64, month: Int) {
+        guard let line = plan.lines.first(where: { $0.category.id == categoryID }),
+              line.months[month - 1].status == .over else { return }
+        overspend = OverspendInfo(line: line, year: year, month: month)
+    }
 
     private func load() {
         do {

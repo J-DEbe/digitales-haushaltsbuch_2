@@ -32,6 +32,10 @@ struct BudgetMonthPanel: View {
     /// was passiert (Editor-Fenster, Bestätigung …). Ohne Übergabe bleibt es reine Anzeige.
     var onEdit: ((BookingCategory) -> Void)?
     var onRemove: ((BookingCategory) -> Void)?
+    /// Wenn der Host ihn übergibt, wird der rote „überzogen“-Text einer Zeile antippbar
+    /// (z. B. um das Überzug-Fenster zu öffnen). Genauso wie die anderen Callbacks öffnet
+    /// das Panel selbst nichts.
+    var onOverspend: ((BookingCategory) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -84,9 +88,17 @@ struct BudgetMonthPanel: View {
             HStack(spacing: 6) {
                 Text(line.category.name).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 4)
-                Text(data.remaining >= 0 ? "übrig \(Money.format(data.remaining))" : "überzogen \(Money.format(-data.remaining))")
-                    .monospacedDigit()
-                    .foregroundStyle(color(for: data.status))
+                if let onOverspend, data.status == .over {
+                    Text("überzogen \(Money.format(-data.remaining))")
+                        .monospacedDigit()
+                        .foregroundStyle(color(for: data.status))
+                        .onTapGesture { onOverspend(line.category) }
+                        .help("Überzug ansehen und behandeln …")
+                } else {
+                    Text(data.remaining >= 0 ? "übrig \(Money.format(data.remaining))" : "überzogen \(Money.format(-data.remaining))")
+                        .monospacedDigit()
+                        .foregroundStyle(color(for: data.status))
+                }
                 if let onEdit {
                     Button { onEdit(line.category) } label: { Image(systemName: "pencil") }
                         .buttonStyle(.borderless).help("Budget bearbeiten")

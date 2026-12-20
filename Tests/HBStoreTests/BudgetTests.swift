@@ -255,7 +255,7 @@ final class BudgetTests: StoreTestCase {
         try add("2026-01-15", 13_000, .expense, food)   // Überzug: 3000
         // Ohne automatischen Überzugs-Carry ist Februar 10000 verfügbar → Überzug zählt in Januar.
         try budgets.setPolicy(categoryID: food.id, year: 2026, policy: BudgetPolicy(carryOverspend: false))
-        try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 1, action: .spreadOverrun)
+        try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 1, action: .spreadOverrun(scope: .allFollowMonths))
         // 3000 auf Feb–Dez (11 Monate): je -272, Rest-Cents (-8) in den ersten Folgemonaten.
         let months = try budgets.monthlyBudget(categoryID: food.id, year: 2026)
         XCTAssertEqual(months[0], 10_000)   // Januar bleibt, wie er ist
@@ -281,8 +281,10 @@ final class BudgetTests: StoreTestCase {
         try budgets.setBudget(categoryID: food.id, year: 2026,
                               monthlyCents: [10_000] + Array(repeating: 0, count: 11))
         try add("2026-01-15", 13_000, .expense, food)
+        // Ohne Auto-Carry, damit hier die Kapazität scheitert (nicht die Automatik-Regel).
+        try budgets.setPolicy(categoryID: food.id, year: 2026, policy: BudgetPolicy(carryOverspend: false))
         XCTAssertThrowsError(try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 1,
-                                                        action: .spreadOverrun))
+                                                        action: .spreadOverrun(scope: .allFollowMonths)))
         // Erhöhen funktioniert immer (Start bei 0 möglich).
         XCTAssertNoThrow(try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 1,
                                                     action: .increaseYearly(cents: 1)))
@@ -293,10 +295,137 @@ final class BudgetTests: StoreTestCase {
         try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
         // Kein Überzug in diesem Monat → Aktion lehnt ab.
         XCTAssertThrowsError(try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 1,
-                                                        action: .spreadOverrun))
+                                                        action: .spreadOverrun(scope: .allFollowMonths)))
         XCTAssertThrowsError(try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 13,
                                                         action: .increaseYearly(cents: 100)))
         XCTAssertThrowsError(try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 1,
                                                         action: .increaseYearly(cents: 0)))
+    }
+
+    func testSpreadOverrunOnSubsetCutsOnlyChosenMonths() throws {
+        let food = try category("Lebensmittel", .expense)
+        try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
+        try add("2026-01-15", 13_000, .expense, food)   // Überzug: 3000
+        try budgets.setPolicy(categoryID: food.id, year: 2026, policy: BudgetPolicy(carryOverspend: false))
+        // Nur Februar + März wählen: 3000 geteilt = je 1500, alle anderen Monate unberührt.
+        try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 1,
+                                   action: .spreadOverrun(scope: .months([2, 3])))
+        let months = try budgets.monthlyBudget(categoryID: food.id, year: 2026)
+        XCTAssertEqual(months[0], 10_000)    // Januar bleibt
+        XCTAssertEqual(months[1], 8_500)     // Februar
+        XCTAssertEqual(months[2], 8_500)     // März
+        XCTAssertEqual(months[3], 10_000)    // April …
+        XCTAssertEqual(months[11], 10_000)   // … bis Dezember unberührt
+        XCTAssertEqual(months.reduce(0, +), 120_000 - 3_000)   // jeder Cent accounted
+    }
+
+    func testSpreadOverrunRejectsInvalidScope() throws {
+        let food = try category("Lebensmittel", .expense)
+        try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
+        try add("2026-01-15", 13_000, .expense, food)   // überzogen: Januar (Überzug 3000)
+        try budgets.setPolicy(categoryID: food.id, year: 2026, policy: BudgetPolicy(carryOverspend: false))
+        // Monat ≤ Überzug-Monat, außerhalb 1–12, leer, Duplikat → alles abgelehnt.
+        XCTAssertThrowsError(try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 1,
+                                                        action: .spreadOverrun(scope: .months([1]))))
+        XCTAssertThrowsError(try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 1,
+                                                        action: .spreadOverrun(scope: .months([0]))))
+        XCTAssertThrowsError(try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 1,
+                                                        action: .spreadOverrun(scope: .months([]))))
+        XCTAssertThrowsError(try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 1,
+                                                        action: .spreadOverrun(scope: .months([2, 2]))))
+        // Gültig: ein Folgemonat nach dem Überzug genügt (sofern er aufnehmen kann).
+        XCTAssertNoThrow(try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 1,
+                                                    action: .spreadOverrun(scope: .months([12]))))
+    }
+
+    func testSpreadOverrunSubsetTooSmallThrows() throws {
+        let food = try category("Lebensmittel", .expense)
+        // Februar hat nur 1000 – der Überzug 3000 lässt sich nicht allein dort verteilen.
+        try budgets.setBudget(categoryID: food.id, year: 2026,
+                              monthlyCents: [10_000, 1_000] + Array(repeating: 10_000, count: 10))
+        try add("2026-01-15", 13_000, .expense, food)
+        try budgets.setPolicy(categoryID: food.id, year: 2026, policy: BudgetPolicy(carryOverspend: false))
+        XCTAssertThrowsError(try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 1,
+                                                        action: .spreadOverrun(scope: .months([2]))))
+        // Mit einem zweiten (großen) Monat reicht die Kapazität aus – und die Ablehnung
+        // hat oben nichts verändert (die Monate sind unverändert).
+        XCTAssertNoThrow(try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 1,
+                                                    action: .spreadOverrun(scope: .months([2, 3]))))
+    }
+
+    func testDecemberOverspendHasNoFollowMonths() throws {
+        let food = try category("Lebensmittel", .expense)
+        try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
+        // Monate unabhängig, damit Dezember nicht durch Überträge aufgefüllt wird.
+        try budgets.setPolicy(categoryID: food.id, year: 2026,
+                              policy: BudgetPolicy(carryUnused: false, carryOverspend: false))
+        try add("2026-12-15", 13_000, .expense, food)   // Dezember überzogen um 3000
+        // Erhöhen und Verteilen haben keine Folgemonate → ehrliche Ablehnung (kein stilles Nichts).
+        XCTAssertThrowsError(try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 12,
+                                                        action: .increaseYearly(cents: 3_000)))
+        XCTAssertThrowsError(try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 12,
+                                                        action: .spreadOverrun(scope: .allFollowMonths)))
+    }
+
+    func testSpreadRejectedWhenCarryOverspendActive() throws {
+        let food = try category("Lebensmittel", .expense)
+        try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
+        try add("2026-01-15", 13_000, .expense, food)   // Überzug: 3000
+        // Standard-Policy überträgt Überzüge automatisch: Verteilen würde doppelt abbuchen
+        // (einmal carried, einmal aus den gespeicherten Beträgen gekürzt) – die Domäne lehnt ab,
+        // egal mit welcher Scope oder Anrechnung.
+        XCTAssertThrowsError(try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 1,
+                                                        action: .spreadOverrun(scope: .allFollowMonths)))
+        XCTAssertThrowsError(try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 1,
+                                                        action: .spreadOverrun(scope: .months([2, 3]),
+                                                                               offsetUnused: true)))
+        // Erhöhen bleibt zulässig: Es gleicht den Carry aus (Betrag wächst, Carry mindert
+        // das Verfügbare) – keine Doppelbuchung.
+        XCTAssertNoThrow(try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 1,
+                                                    action: .increaseYearly(cents: 1)))
+    }
+
+    func testSpreadCanOffsetUncarriedUnusedRemainders() throws {
+        let food = try category("Lebensmittel", .expense)
+        let rent = try category("Miete", .expense)
+        for category in [food, rent] {
+            try budgets.setBudget(categoryID: category.id, year: 2026,
+                                  monthlyCents: Array(repeating: 10_000, count: 12))
+        }
+        // Januar unterausgegeben, Februar um 3000 überzogen; nichts wird übertragen.
+        try add("2026-01-15", 9_000, .expense, food)    // Januar: 1000 übrig
+        try add("2026-02-15", 13_000, .expense, food)   // Februar: Überzug 3000
+        try add("2026-01-15", 7_000, .expense, rent)    // Januar: 3000 übrig
+        try add("2026-02-15", 13_000, .expense, rent)   // Februar: Überzug 3000
+        for category in [food, rent] {
+            try budgets.setPolicy(categoryID: category.id, year: 2026,
+                                  policy: BudgetPolicy(carryUnused: false, carryOverspend: false))
+        }
+        // Ohne Anrechnung: März nimmt die vollen 3000.
+        try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 2,
+                                   action: .spreadOverrun(scope: .months([3])))
+        XCTAssertEqual(try budgets.monthlyBudget(categoryID: food.id, year: 2026)[2], 7_000)
+        // Teil-Anrechnung: die 1000 Übrigen aus Januar zahlen zuerst → nur 2000 zu verteilen.
+        try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
+        try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 2,
+                                   action: .spreadOverrun(scope: .months([3]), offsetUnused: true))
+        XCTAssertEqual(try budgets.monthlyBudget(categoryID: food.id, year: 2026)[2], 8_000)
+        // Volle Deckung: die 3000 Übrigen decken den Überzug komplett → nichts wird gekürzt.
+        try budgets.applyOverspend(categoryID: rent.id, year: 2026, month: 2,
+                                   action: .spreadOverrun(scope: .months([3]), offsetUnused: true))
+        XCTAssertEqual(try budgets.monthlyBudget(categoryID: rent.id, year: 2026)[2], 10_000)
+    }
+
+    func testSpreadOffsetIsNoopWhenUnusedAlreadyCarries() throws {
+        let food = try category("Lebensmittel", .expense)
+        try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
+        try add("2026-01-15", 7_000, .expense, food)    // Januar: 3000 übrig …
+        try add("2026-02-15", 14_000, .expense, food)   // … übertragen: Februar verfügbar 13000, überzogen um 1000
+        try budgets.setPolicy(categoryID: food.id, year: 2026, policy: BudgetPolicy(carryOverspend: false))
+        // Die Übrigen stecken längst im Überzug – die Anrechnung darf sie nicht noch einmal
+        // gutschreiben (sie ist hier automatisch 0, der Kürzungsbetrag bleibt 1000).
+        try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 2,
+                                   action: .spreadOverrun(scope: .months([3]), offsetUnused: true))
+        XCTAssertEqual(try budgets.monthlyBudget(categoryID: food.id, year: 2026)[2], 9_000)
     }
 }

@@ -38,7 +38,7 @@ BudgetService(budgets:ledger:defaultPolicy:)
   budgetYears()
   policy(categoryID:year:) -> BudgetPolicy   setPolicy(categoryID:year:policy:)
   overspentMonth(categoryID:year:month:) -> BudgetMonth?   overspendWarning(...) -> BudgetLine?
-  applyOverspend(categoryID:year:month:action:)   // .spreadOverrun / .increaseYearly(cents:)
+  applyOverspend(categoryID:year:month:action:)   // .spreadOverrun(scope:offsetUnused:) / .increaseYearly(cents:)
   static rollover(budget:spent:policy:)   static split(yearlyCents:)   static adjust(months:by:)
   static targetMonth(year:today:) -> Int?   static elapsed(year:today:) -> (month, dayFraction)?
 ```
@@ -61,9 +61,22 @@ Repositories enthalten *keine* Fachregeln, nur Speichern und Lesen.
   `carryOverspend` (Überziehungen mindern die Folgemonate), `warnOnOverspend` (Fenster nach einer Überziehung).
   Standard (auch für Budgets ohne eigenen Eintrag): alles an. `policy`/`setPolicy` lesen/schreiben die Regeln.
 - **Überzüge auffangen:** `overspendWarning(categoryID:year:month:)` meldet den überzogenen Monat nur, wenn das
-  Budget warnen will; `overspentMonth` meldet ihn immer. `applyOverspend` wirkt nur auf die Folgemonate:
-  `.spreadOverrun` verteilt den Überzug gleichmäßig (scheitert, wenn die Folgemonate zu klein sind),
-  `.increaseYearly(cents:)` erhöht sie um den Betrag; beide nutzen `adjust(months:by:)` (nie unter 0, Cent-Reste verteilt).
+  Budget warnen will; `overspentMonth` meldet ihn immer. `applyOverspend` wirkt nur auf Monatsbeträge NACH dem
+  überzogenen Monat: `.spreadOverrun(scope:offsetUnused:)` verteilt den Überzug gleichmäßig auf die Monate von
+  `SpreadScope` (`.allFollowMonths` oder eine explizite `months([Int])`-Menge – „alle", „die nächsten N" und
+  „beliebige Auswahl" sind nur verschiedene Mengen derselben Idee; scheitert, wenn die gewählten Monate zu klein
+  sind). **Schutz gegen Doppelbuchung:** Leitet das Budget Überziehungen bereits automatisch über
+  (`carryOverspend` an), wird Verteilen abgelehnt – der Überzug wäre sonst zweimal abgebucht (einmal carried,
+  einmal aus den gespeicherten Beträgen gekürzt). `.increaseYearly(cents:)` bleibt dann zulässig: Es gleicht den
+  Carry aus (Betrag wächst, Carry mindert das Verfügbare) statt ihn zu doppeln. **Anrechnung:** Mit
+  `offsetUnused: true` dürfen nicht übertragene Reste früherer Monate den Überzug zuerst finanzieren – zu
+  kürzen ist nur noch `Überzug − Anrechnung`; gerechnet mit derselben reinen `rollover`-Projektion
+  (`carryUnused: true`), die auch die Oberflächen-Hinweise nutzen. Mit `carryUnused` an ist die Anrechnung
+  automatisch 0 (die Reste stecken längst im Überzug – nie eine doppelte Gutschrift); decken sie alles, wird
+  ehrlich nichts gekürzt. Beide Aktionen nutzen `adjust(months:by:)` (nie unter 0, Cent-Reste verteilt). Der
+  Dezember hat keine Folgemonate – beide Aktionen lehnen ihn mit einer klaren Meldung ab (kein stilles Nichts).
+  Die Scope-Validierung (Monate 1–12, alle nach dem Überzug-Monat, nicht leer, keine Duplikate) passiert der
+  Service; die Oberfläche darf nur Gültiges anbieten, muss aber nicht vertrauen.
 - **Budgets je Jahr auswählen:** Eine Kategorie ist für ein Jahr budgetiert, genau wenn Budgetzeilen dafür existieren.
   `plan(year:)` liefert nur diese Kategorien in `lines`; Kategorien mit Ausgaben ohne Budget wandern nach
   `BudgetPlan.unbudgeted` (die Ansicht zeigt sie separat). `addBudgets(categoryIDs:year:seedFromYear:)` legt sie an

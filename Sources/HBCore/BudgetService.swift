@@ -413,48 +413,141 @@ public final class BudgetService {
     /// Wie `overspentMonth`, aber nur wenn die Regeln des Budgets warnen wollen
     /// (`BudgetPolicy.warnOnOverspend`) – der Einstiegspunkt nach dem Speichern einer Buchung.
     public func overspendWarning(categoryID: Int64, year: Int, month: Int) throws -> BudgetLine? {
-        guard try overspentMonth(categoryID: categoryID, year: year, month: month) != nil,
+        guard (1...12).contains(month) else { return nil }
+        let plan = try plan(year: year)                       // nur EIN Plan-Durchlauf
+        guard let line = plan.lines.first(where: { $0.category.id == categoryID }),
+              line.months[month - 1].status == .over,
               try policy(categoryID: categoryID, year: year).warnOnOverspend else { return nil }
-        return try plan(year: year).lines.first(where: { $0.category.id == categoryID })
+        return line
+    }
+
+    /// Auf welche Folgemonate sich eine Überzugs-Aktion auswirken soll. „Alle", „die nächsten
+    /// N Monate" und „beliebige Monatsauswahl" sind nur verschiedene Mengen dieser einen Idee –
+    /// die Auswahl selbst entscheidet die Oberfläche, die Domäne kennt sie als Indexmenge.
+    public enum SpreadScope: Sendable, Equatable {
+        /// Alle Monate nach dem überzogenen Monat (heutiges Standardverhalten).
+        case allFollowMonths
+        /// Genau diese Monate (1-basiert), alle strikt nach dem überzogenen Monat.
+        case months([Int])
     }
 
     /// Die gewählte Reaktion auf einen Überzug. Angepasst werden nur die Monatsbeträge
     /// NACH dem überzogenen Monat (manuelles Anpassen nutzt den bestehenden Budget-Editor).
     public enum OverspendAction: Sendable {
-        /// Den Überzug gleichmäßig auf die Folgemonate verteilen (deren Budgets werden gekürzt).
-        case spreadOverrun
+        /// Den Überzug gleichmäßig auf die Monate der `scope` verteilen (deren Budgets werden gekürzt).
+        /// Mit `offsetUnused: true` dürfen nicht übertragene Reste früherer Monate den Überzug
+        /// zuerst finanzieren – nur dann wird weniger gekürzt (Deckung bis hinauf zum vollen
+        /// Überzug, dann ist nichts zu kürzen). Mit `carryUnused: true` ist der Rest längst
+        /// im Überzug enthalten; die Anrechnung ist dann automatisch 0 (nie eine doppelte Gutschrift).
+        case spreadOverrun(scope: SpreadScope, offsetUnused: Bool = false)
         /// Das Jahresbudget um `cents` erhöhen: die Folgemonate bekommen den Betrag gleichmäßig dazu.
         case increaseYearly(cents: Int)
     }
 
-    /// Wendet eine Überzugs-Aktion auf ein Budget an. `.spreadOverrun` scheitert mit einer
-    /// Meldung, wenn der Überzug die Folgemonate nicht vollständig verteilen lässt
-    /// (die dann zu klein sind – das Jahresbudget müsste stattdessen erhöht werden).
+    /// Wendet eine Überzugs-Aktion auf ein Budget an. `.spreadOverrun` verteilt den Überzug auf
+    /// die Monate von `scope` und scheitert, wenn diese nicht vollständig aufnehmen können (sie
+    /// sind zu klein – dann Jahresbudget erhöhen oder mehr Monate wählen). `.spreadOverrun` ist
+    /// zugleich die Ausnahme vom Automatik-Übertrag: Leitet das Budget Überziehungen bereits
+    /// automatisch über (`carryOverspend`), wird Verteilen abgelehnt – der Überzug wäre sonst
+    /// doppelt abgebucht (einmal carried, einmal aus den gespeicherten Beträgen gekürzt);
+    /// dann manuell anpassen oder das Jahresbudget erhöhen (das gleicht den Carry nur aus).
+    /// Beide Aktionen lehnen den Dezember ab: Es gibt keine Folgemonate, auf die sich etwas
+    /// verteilen liesse.
     public func applyOverspend(categoryID: Int64, year: Int, month: Int, action: OverspendAction) throws {
         try validate(categoryID: categoryID, year: year)
         guard (1...12).contains(month) else { throw LedgerError.invalid("Ungültiger Monat.") }
         switch action {
-        case .spreadOverrun:
+        case .spreadOverrun(let scope, let offsetUnused):
             guard let over = try overspentMonth(categoryID: categoryID, year: year, month: month) else {
                 throw LedgerError.invalid("Dieser Monat ist nicht überzogen.")
             }
-            try adjustFollowMonths(categoryID: categoryID, year: year, month: month,
-                                   delta: -(over.spent - over.available), requireExact: true)
+            let pol = try policy(categoryID: categoryID, year: year)
+            guard !pol.carryOverspend else {
+                throw LedgerError.invalid("Dieses Budget überträgt Überziehungen bereits automatisch – Verteilen "
+                    + "würde den Überzug doppelt abbuchen. Bitte die Monatsbeträge manuell anpassen "
+                    + "oder das Jahresbudget erhöhen.")
+            }
+            let indices = try spreadIndices(scope: scope, month: month)
+            // Zu kürzender Betrag: der Überzug, mindert um nicht übertragene Reste früherer
+            // Monate (Anrechnung). Decken die Reste alles, ist nichts zu kürzen – ehrlich nichts tun.
+            var amount = over.spent - over.available
+            if offsetUnused {
+                amount -= try uncarriedRemainderOffset(categoryID: categoryID, year: year, month: month,
+                                                       overrun: amount)
+            }
+            guard amount > 0 else { return }   // Scope ist geprüft: December lehnt schon ab oben.
+            try adjustMonths(categoryID: categoryID, year: year, indices: indices,
+                             delta: -amount, requireExact: true,
+                             notEnoughMessage: "Der Überzug lässt sich nicht vollständig auf die gewählten Folgemonate "
+                                 + "verteilen – sie sind schon zu klein. Erhöhen Sie stattdessen das Jahresbudget "
+                                 + "oder wählen Sie mehr Monate.")
         case .increaseYearly(let cents):
             guard cents > 0 else { throw LedgerError.invalid("Bitte einen Betrag über 0 angeben.") }
-            try adjustFollowMonths(categoryID: categoryID, year: year, month: month, delta: cents, requireExact: false)
+            let indices = try spreadIndices(scope: .allFollowMonths, month: month)
+            try adjustMonths(categoryID: categoryID, year: year, indices: indices,
+                             delta: cents, requireExact: false, notEnoughMessage: "")
         }
     }
 
-    private func adjustFollowMonths(categoryID: Int64, year: Int, month: Int, delta: Int, requireExact: Bool) throws {
-        var months = try monthlyBudget(categoryID: categoryID, year: year)
-        let follow = Array(months[month...])
-        let adjusted = Self.adjust(months: follow, by: delta)
-        if requireExact && adjusted.reduce(0, +) != follow.reduce(0, +) + delta {
-            throw LedgerError.invalid("Der Überzug lässt sich nicht vollständig auf die Folgemonate verteilen – "
-                + "sie sind schon zu klein. Erhöhen Sie stattdessen das Jahresbudget oder passen Sie die Monate manuell an.")
+    /// Wie viel des Überzugs des Monats `month` nicht übertragene Reste früherer Monate
+    /// finanzieren können: Überzug minus Überzug, als würden die Übrigen übertragen.
+    /// Gerechnet mit der bestehenden reinen `rollover` (nur `carryUnused` projiziert) –
+    /// dieselbe Zusammensetzung, die die Oberfläche für ihre Vorschau/Hinweis nutzt.
+    /// Mit `carryUnused: true` ist projizierter Überzug gleich Actual → Anrechnung 0.
+    private func uncarriedRemainderOffset(categoryID: Int64, year: Int, month: Int, overrun: Int) throws -> Int {
+        let line = try plan(year: year).lines.first(where: { $0.category.id == categoryID })
+        guard let line else { return 0 }
+        let pol = try policy(categoryID: categoryID, year: year)
+        let projected = Self.rollover(budget: line.months.map(\.budget), spent: line.months.map(\.spent),
+                                      policy: BudgetPolicy(carryUnused: true, carryOverspend: pol.carryOverspend,
+                                                           warnOnOverspend: pol.warnOnOverspend))
+        let projectedOverrun = max(0, line.months[month - 1].spent - projected[month - 1].available)
+        return max(0, overrun - projectedOverrun)
+    }
+
+    /// Die 0-basierten Monats-Indizes, auf die sich eine Überzugs-Aktion auswirkt.
+    /// `.allFollowMonths` = alle Monate nach `month`; `.months` = genau die genannten (1-basiert,
+    /// alle strikt nach `month`, nicht leer, keine Duplikate). Ein December (bzw. eine leere
+    /// Auswahl) wird mit einer ehrlichen Meldung abgelehnt statt still nichts zu tun.
+    private func spreadIndices(scope: SpreadScope, month: Int) throws -> [Int] {
+        let indices: [Int]
+        switch scope {
+        case .allFollowMonths:
+            indices = Array(month..<12)                     // 0-basiert: Monat month+1 … 12
+        case .months(let months):
+            guard !months.isEmpty else {
+                throw LedgerError.invalid("Bitte mindestens einen Folgemonat zum Verteilen wählen.")
+            }
+            var seen = Set<Int>()
+            indices = try months.map { m in
+                guard (1...12).contains(m), m > month else {
+                    throw LedgerError.invalid("Die gewählten Monate müssen innerhalb 1–12 und nach dem überzogenen Monat liegen.")
+                }
+                guard seen.insert(m).inserted else {
+                    throw LedgerError.invalid("Jeder Monat darf nur einmal gewählt werden.")
+                }
+                return m - 1
+            }
         }
-        months.replaceSubrange(month..., with: adjusted)
+        guard !indices.isEmpty else {
+            throw LedgerError.invalid("\(GermanMonths.names[month - 1]) ist der letzte Monat im Jahr – es gibt keine "
+                + "Folgemonate, auf die sich der Überzug verteilen liesse. Bitte die Monatsbeträge manuell anpassen.")
+        }
+        return indices.sorted()
+    }
+
+    /// Wendet `delta` auf die Monatsbeträge an den genannten 0-basierten Indizes an (über
+    /// `adjust`: gleichmäßig, nie unter 0, Cent-Reste in den ersten bzw. letzten gewählten Monat).
+    /// `requireExact` lehnt ab, wenn die Monate das Kürzen nicht vollständig aufnehmen können.
+    private func adjustMonths(categoryID: Int64, year: Int, indices: [Int], delta: Int,
+                              requireExact: Bool, notEnoughMessage: String) throws {
+        var months = try monthlyBudget(categoryID: categoryID, year: year)
+        let original = indices.map { months[$0] }
+        let adjusted = Self.adjust(months: original, by: delta)
+        if requireExact && adjusted.reduce(0, +) != original.reduce(0, +) + delta {
+            throw LedgerError.invalid(notEnoughMessage)
+        }
+        for (position, index) in indices.enumerated() { months[index] = adjusted[position] }
         try setBudget(categoryID: categoryID, year: year, monthlyCents: months)
     }
 }

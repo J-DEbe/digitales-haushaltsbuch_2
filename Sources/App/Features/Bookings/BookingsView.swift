@@ -92,10 +92,10 @@ struct BookingsView: View {
         .onChange(of: categoryFilter) { _, _ in load() }
         .onChange(of: showTrash) { _, _ in load() }
         .sheet(item: $editor) { request in
-            BookingEditor(booking: request.booking) { saved in
+            BookingEditor(booking: request.booking) { saved, monthWasAlreadyOver in
                 year = saved.date.year
                 month = saved.date.month
-                checkOverspend(saved)
+                checkOverspend(saved, monthWasAlreadyOver: monthWasAlreadyOver)
             }
         }
         .sheet(item: $overspend) { info in
@@ -116,21 +116,34 @@ struct BookingsView: View {
         .errorAlert($message)
     }
 
-    /// Nach jeder gespeicherten Buchung: liegt die Kategorie über Budget, öffnet das
-    /// Fenster „Wie soll mit dem Überzug umgegangen werden?“ (je Budget abschaltbar,
-    /// siehe Budget-Editor). Erscheint einen Takt später, damit das Editor-Fenster
-    /// sich zuerst schließen kann.
-    private func checkOverspend(_ saved: BookingDraft) {
-        guard saved.kind == .expense else { return }
+    /// Nach einer gespeicherten Buchung: Hat GENAU DIESE den Monat überzogen (er war
+    /// vorher nicht überzogen), öffnet das Überzug-Fenster (je Budget abschaltbar via
+    /// `warnOnOverspend`, siehe Budget-Editor). Buchungen in einem schon überzogenen
+    /// Monat lösen nichts erneut aus – das Fenster gibt es jederzeit über das Budget-UI
+    /// wieder (siehe `openOverspend`). Erscheint einen Takt später, damit das
+    /// Editor-Fenster sich zuerst schließen kann.
+    private func checkOverspend(_ saved: BookingDraft, monthWasAlreadyOver: Bool) {
+        guard saved.kind == .expense, !monthWasAlreadyOver else { return }
         do {
             guard let line = try model.budgets.overspendWarning(categoryID: saved.categoryID,
                                                                 year: saved.date.year,
                                                                 month: saved.date.month) else { return }
-            let info = OverspendInfo(category: line.category, year: saved.date.year, month: saved.date.month,
-                                     data: line.months[saved.date.month - 1], months: line.months)
+            let info = OverspendInfo(line: line, year: saved.date.year, month: saved.date.month)
             DispatchQueue.main.async { overspend = info }
         } catch {
             message = error.localizedDescription
+        }
+    }
+
+    /// Öffnet das Überzug-Fenster für eine Kategorie/manuellen Einstieg aus dem
+    /// Budget-UI (rote Zelle im Jahresraster, „überzogen“-Text im Seitenpanel).
+    /// Bewusst unabhängig von `warnOnOverspend` – die Regel steuert nur das automatische
+    /// Popup nach Buchungen, das manuelle Nachreichen bleibt immer möglich.
+    private func openOverspend(categoryID: Int64, month: Int) {
+        do {
+            guard let line = budgetPlan.lines.first(where: { $0.category.id == categoryID }),
+                  line.months[month - 1].status == .over else { return }
+            overspend = OverspendInfo(line: line, year: year, month: month)
         }
     }
 
@@ -253,8 +266,9 @@ struct BookingsView: View {
     /// für das gewählte Jahr/Monat. Eigene scrollende Karte, damit die Tabelle lesbar bleibt.
     /// Klick auf eine Zeile setzt den Kategorie-Filter der Tabelle (Toggle: nochmaliger Klick
     /// hebt ihn auf); die gefilterte Kategorie wird im Panel hervorgehoben. Stift/Papierkorb
-    /// je Zeile öffnen denselben Budget-Editor bzw. die Entfernen-Frage wie in den Budgets –
-    /// das Panel selbst kennt keine Fenster, nur die Callbacks hier.
+    /// je Zeile öffnen denselben Budget-Editor bzw. die Entfernen-Frage wie in den Budgets;
+    /// der rote „überzogen“-Text öffnet das Überzug-Fenster – das Panel selbst kennt keine
+    /// Fenster, nur die Callbacks hier.
     private var sidePanel: some View {
         BudgetMonthPanel(plan: budgetPlan, month: month,
                          onSelect: { category in
@@ -267,7 +281,8 @@ struct BookingsView: View {
                          },
                          highlightedCategoryID: categoryFilter,
                          onEdit: { category in editingBudget = category },
-                         onRemove: { category in removingBudget = category })
+                         onRemove: { category in removingBudget = category },
+                         onOverspend: { category in openOverspend(categoryID: category.id, month: month) })
             .frame(width: 300)
             .padding(12)
             .frame(maxHeight: .infinity, alignment: .top)
