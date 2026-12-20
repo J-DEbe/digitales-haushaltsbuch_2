@@ -41,6 +41,25 @@ final class LedgerTests: StoreTestCase {
         XCTAssertEqual(try ledger.bookings(year: 2026, month: 3, kind: .income).count, 1)
     }
 
+    func testFilterByCategoryAndTotalsFollowTheFilter() throws {
+        let food = try category("Lebensmittel", .expense), rent = try category("Miete", .expense)
+        let salary = try category("Gehalt", .income)
+        try add("2026-03-01", 100, .expense, food)
+        try add("2026-03-02", 250, .expense, food)
+        try add("2026-03-03", 900, .expense, rent)
+        try add("2026-03-04", 5000, .income, salary)
+        // Nur eine Kategorie (neueste zuerst) …
+        XCTAssertEqual(try ledger.bookings(year: 2026, month: 3, categoryID: food.id).map(\.amountCents), [250, 100])
+        // … Art und Kategorie kombiniert:
+        XCTAssertEqual(try ledger.bookings(year: 2026, month: 3, kind: .expense, categoryID: food.id).count, 2)
+        XCTAssertTrue(try ledger.bookings(year: 2026, month: 3, kind: .income, categoryID: food.id).isEmpty)
+        // Die Summen folgen denselben Filtern:
+        XCTAssertEqual(try ledger.totals(year: 2026, month: 3, categoryID: food.id), Totals(income: 0, expense: 350))
+        XCTAssertEqual(try ledger.totals(year: 2026, month: 3, kind: .income), Totals(income: 5000, expense: 0))
+        // Ohne Filter wie bisher alles:
+        XCTAssertEqual(try ledger.totals(year: 2026, month: 3), Totals(income: 5000, expense: 1250))
+    }
+
     func testValidation() throws {
         let food = try category("Lebensmittel", .expense), salary = try category("Gehalt", .income)
         XCTAssertThrowsError(try add("2026-12-01", 100, .expense, salary))   // Kategorie passt nicht zur Art

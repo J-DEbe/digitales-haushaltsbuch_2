@@ -63,14 +63,15 @@ final class SQLiteLedgerRepository: LedgerRepository {
                        rate: ExchangeRate(ppm: Int(row.int(9))))
     }
 
-    func bookings(in range: DateRange?, kind: Kind?) throws -> [Booking] {
+    func bookings(in range: DateRange?, kind: Kind?, categoryID: Int64?) throws -> [Booking] {
         let range = range ?? .all
         return try db.query("""
             SELECT t.id, t.date, t.amount_cents, t.type, t.category_id, c.name, t.description, t.person, t.currency, t.rate_ppm
             FROM transactions t JOIN categories c ON c.id = t.category_id
             WHERE t.deleted_at IS NULL AND t.date >= ? AND t.date < ? AND t.type = COALESCE(?, t.type)
+              AND t.category_id = COALESCE(?, t.category_id)
             ORDER BY t.date DESC, t.id DESC
-            """, [range.start.iso, range.end.iso, kind?.rawValue], Self.booking(from:))
+            """, [range.start.iso, range.end.iso, kind?.rawValue, categoryID], Self.booking(from:))
     }
 
     func trashedBookings() throws -> [Booking] {
@@ -128,13 +129,13 @@ final class SQLiteLedgerRepository: LedgerRepository {
         try db.query("SELECT DISTINCT CAST(substr(date, 1, 4) AS INTEGER) FROM v_effective ORDER BY 1 DESC") { Int($0.int(0)) }
     }
 
-    func totals(in range: DateRange?) throws -> Totals {
+    func totals(in range: DateRange?, kind: Kind?, categoryID: Int64?) throws -> Totals {
         let range = range ?? .all
         let rows: [(String, Int)] = try db.query("""
             SELECT type, COALESCE(SUM(effective_cents), 0) FROM v_effective
-            WHERE date >= ? AND date < ?
+            WHERE date >= ? AND date < ? AND type = COALESCE(?, type) AND category_id = COALESCE(?, category_id)
             GROUP BY type
-            """, [range.start.iso, range.end.iso]) { ($0.text(0), Int($0.int(1))) }
+            """, [range.start.iso, range.end.iso, kind?.rawValue, categoryID]) { ($0.text(0), Int($0.int(1))) }
         var totals = Totals()
         for (type, cents) in rows {
             if type == Kind.income.rawValue { totals.income = cents } else { totals.expense = cents }

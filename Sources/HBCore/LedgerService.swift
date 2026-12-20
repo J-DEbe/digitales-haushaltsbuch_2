@@ -97,8 +97,10 @@ public final class LedgerService {
 
     // MARK: Buchungen
 
-    public func bookings(year: Int? = nil, month: Int? = nil, kind: Kind? = nil) throws -> [Booking] {
-        try repository.bookings(in: try Self.range(year: year, month: month), kind: kind)
+    /// Buchungen eines Zeitraums; `kind` und `categoryID` sind optionale Filter.
+    public func bookings(year: Int? = nil, month: Int? = nil, kind: Kind? = nil,
+                         categoryID: Int64? = nil) throws -> [Booking] {
+        try repository.bookings(in: try Self.range(year: year, month: month), kind: kind, categoryID: categoryID)
     }
 
     public func trashedBookings() throws -> [Booking] { try repository.trashedBookings() }
@@ -162,8 +164,17 @@ public final class LedgerService {
         Array(Set(try repository.years()).union([CalendarDate.today.year])).sorted(by: >)
     }
 
-    public func totals(year: Int? = nil, month: Int? = nil) throws -> Totals {
-        try repository.totals(in: try Self.range(year: year, month: month))
+    /// Summen eines Zeitraums; `kind` und `categoryID` filtern dieselbe Menge wie
+    /// `bookings(...)` – so folgen die Summen denselben Filtern wie die Liste.
+    public func totals(year: Int? = nil, month: Int? = nil, kind: Kind? = nil,
+                       categoryID: Int64? = nil) throws -> Totals {
+        try repository.totals(in: try Self.range(year: year, month: month), kind: kind, categoryID: categoryID)
+    }
+
+    /// Jahresberichte für alle Jahre, ältestes zuerst (Grundlage des Mehrjahres-Diagramms).
+    /// Die Kategorie-Auswahl eines Tabs wendet die Ansicht mit `applying(_:)` einzeln an.
+    public func yearlyReports() throws -> [YearlyReport] {
+        try years().sorted(by: <).map { try yearlyReport(year: $0) }
     }
 
     public func yearlyReport(year: Int) throws -> YearlyReport {

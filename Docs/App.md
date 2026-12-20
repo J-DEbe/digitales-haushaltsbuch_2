@@ -13,12 +13,24 @@ Sources/App/
 │   └── Components.swift     MetricCard, MoneyText, PromptSheet, .errorAlert(_)
 └── Features/                ein Ordner je Bereich
     ├── Dashboard/   Übersicht (Monat/Jahr)
-    ├── Bookings/    Buchungen + Editor (inkl. Fremdwährung mit Kurs) + Papierkorb
+    ├── Bookings/    Buchungen + Editor (inkl. Fremdwährung mit Kurs) + Papierkorb;
+    │                ein Filter-Menü für Art und Kategorie – angeboten werden nur
+    │                Kategorien mit Buchungen im gewählten Monat (die Summen im
+    │                Footer folgen dem Filter);
+    │                rechts daneben das Budget-Seitenpanel (BudgetMonthPanel) mit dem
+    │                Monats-Fortschritt des gewählten Monats (ein-/ausblendbar, gemerkt);
+    │                Klick auf eine Zeile setzt den Kategorie-Filter der Tabelle (Toggle,
+    │                Zeile wird hervorgehoben); Stift/Papierkorb je Zeile öffnen denselben
+    │                Budget-Editor wie in den Budgets
     ├── Categories/  Kategorien + Stichwort-Regeln
-    ├── Budgets/     Monats- und Jahresansicht (nur ausgewählte Kategorien je Jahr,
-    │                „Ohne Budget“ zugeklappt) + Editor + Kategorie-Auswahl (BudgetCategoryPicker)
-    │                + Jahreswahl: Liste (Budget-/Buchungs-Jahre) und „Anderes Jahr …“ für jedes Jahr
-    ├── Reports/     Jahresübersicht mit konfigurierbaren Tabs (alle / alle außer … / nur …)
+    ├── Budgets/     Jahresansicht (nur ausgewählte Kategorien je Jahr,
+    │                „Ohne Budget" zugeklappt) + Editor + Kategorie-Auswahl (BudgetCategoryPicker)
+    │                + Jahreswahl: Liste (Budget-/Buchungs-Jahre) und „Anderes Jahr …" für jedes Jahr
+    ├── Reports/     Jahresübersicht mit konfigurierbaren Tabs (alle / alle außer … / nur …);
+    │                jeder Tab merkt sich Tabelle oder Diagramm (Liniendiagramm „Jahr“ mit
+    │                Monatsverlauf bzw. „Alle Jahre“; Prognose = Ø der letzten drei
+    │                **abgeschlossenen** Perioden mit Daten (laufender Monat/Jahr zählt
+    │                nicht mit), Fachregel in HBCore/ReportForecast.swift)
     └── Help/        Hilfe: Datenort (+ „Datenort ändern“), Sicherungen, Datenbank-Import, App-Info
 ```
 

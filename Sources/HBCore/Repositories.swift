@@ -16,7 +16,8 @@ public protocol LedgerRepository {
     func reassignBookings(from sourceID: Int64, to targetID: Int64) throws
 
     // Buchungen (alles außer `trashedBookings` ignoriert Gelöschtes)
-    func bookings(in range: DateRange?, kind: Kind?) throws -> [Booking]
+    /// `kind` und `categoryID` sind optionale Filter (`nil` = keiner).
+    func bookings(in range: DateRange?, kind: Kind?, categoryID: Int64?) throws -> [Booking]
     func trashedBookings() throws -> [Booking]
     func booking(id: Int64) throws -> Booking?
     func insertBooking(_ draft: BookingDraft) throws -> Int64
@@ -26,7 +27,8 @@ public protocol LedgerRepository {
 
     // Statistik – liest die *wirksamen* Beträge
     func years() throws -> [Int]
-    func totals(in range: DateRange?) throws -> Totals
+    /// Summen eines Zeitraums; `kind` und `categoryID` filtern (wie bei `bookings`).
+    func totals(in range: DateRange?, kind: Kind?, categoryID: Int64?) throws -> Totals
     func monthlySums(year: Int) throws -> [MonthlySum]
 
     /// Bereits verwendete Personen („Wer?“-Vorschläge), am häufigsten zuerst.

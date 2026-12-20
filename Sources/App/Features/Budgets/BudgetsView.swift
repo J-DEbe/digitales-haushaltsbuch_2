@@ -1,31 +1,16 @@
 import SwiftUI
 import HBCore
 
-private enum BudgetMode: String, CaseIterable, Identifiable {
-    case month = "Monat"
-    case year = "Jahr"
-    var id: String { rawValue }
-}
-
-private func color(for status: BudgetStatus) -> Color {
-    switch status {
-    case .ok: return .green
-    case .warning: return .orange
-    case .over: return .red
-    }
-}
-
 /// Budgets je Kategorie – angezeigt werden nur die Kategorien, die für das gewählte Jahr
 /// ausdrücklich ein Budget haben (per „Kategorie hinzufügen“ oder „Übernehmen“ angelegt,
 /// per Papierkorb wieder entfernt). Übriges Budget wird in den nächsten Monat desselben
 /// Jahres übertragen. Kategorien mit Ausgaben ohne Budget stehen separat unter „Ohne Budget“.
-/// - Monat: Fortschritt je Kategorie für einen Monat.
-/// - Jahr:  verbleibendes Budget am Ende jedes Monats (inkl. Übertrag) für alle Monate auf einen Blick.
+/// Jahresansicht: verbleibendes Budget am Ende jedes Monats (inkl. Übertrag) für alle
+/// Monate auf einen Blick. Der Monats-Fortschritt je Kategorie zeigt stattdessen das
+/// Seitenpanel `BudgetMonthPanel` rechts der Buchungen-Tabelle.
 struct BudgetsView: View {
     @Environment(AppModel.self) private var model
     @State private var year = CalendarDate.today.year
-    @State private var month = CalendarDate.today.month
-    @State private var mode: BudgetMode = .month
     /// Jahre mit Budgets plus aktuelles Jahr und seine Nachbarn (neueste zuerst).
     @State private var years: [Int] = [CalendarDate.today.year]
     @State private var plan = BudgetPlan(year: CalendarDate.today.year, lines: [])
@@ -37,29 +22,18 @@ struct BudgetsView: View {
     @State private var confirmCopy = false
     @State private var showYearPrompt = false
     @State private var message: String?
-    /// Ob die Sektion „Ohne Budget“ ausgeklappt ist (geklappt standardmäßig;
-    /// gemeinsamer Zustand für Monats- und Jahresansicht).
+    /// Ob die Sektion „Ohne Budget“ ausgeklappt ist (geklappt standardmäßig).
     @State private var showUnbudgeted = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Picker("Ansicht", selection: $mode) {
-                    ForEach(BudgetMode.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented).labelsHidden().frame(width: 160)
                 Picker("Jahr", selection: $year) {
                     ForEach(years, id: \.self) { Text(String($0)).tag($0) }
                 }
                 .frame(width: 130)
                 Button { showYearPrompt = true } label: { Image(systemName: "calendar") }
                     .help("Anderes Jahr wählen … (auch Jahre ohne Buchungen oder Budgets)")
-                if mode == .month {
-                    Picker("Monat", selection: $month) {
-                        ForEach(1...12, id: \.self) { Text(GermanMonths.names[$0 - 1]).tag($0) }
-                    }
-                    .frame(width: 190)
-                }
                 Spacer()
                 Button("Kategorie hinzufügen") { adding = true }
                 Button("Budgets von \(String(year - 1)) übernehmen") { confirmCopy = true }
@@ -67,8 +41,6 @@ struct BudgetsView: View {
 
             if plan.lines.isEmpty && plan.unbudgeted.isEmpty {
                 emptyView
-            } else if mode == .month {
-                monthView
             } else {
                 yearView
             }
@@ -125,63 +97,6 @@ struct BudgetsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 8)
-    }
-
-    // MARK: Monatsansicht
-
-    private var monthView: some View {
-        let total = plan.total(month: month)
-        return VStack(alignment: .leading, spacing: 10) {
-            List {
-                ForEach(plan.lines) { line in
-                    monthRow(name: line.category.name, data: line.months[month - 1], line: line)
-                }
-                Section {
-                    monthRow(name: "Gesamt", data: total, line: nil).fontWeight(.semibold)
-                }
-                if !plan.unbudgeted.isEmpty {
-                    Section {
-                        DisclosureGroup("Ohne Budget (\(plan.unbudgeted.count))", isExpanded: $showUnbudgeted) {
-                            ForEach(plan.unbudgeted) { line in
-                                monthRow(name: line.category.name, data: line.months[month - 1], line: nil)
-                            }
-                        }
-                    }
-                }
-            }
-            Text("Verfügbar = Budget des Monats + Übertrag aus den Vormonaten. Welche Beträge übergehen, legt die Übertrags-Regel des Budgets fest (Stift-Symbol im Budget). Am 1. Januar beginnt jede Kategorie wieder bei 0.")
-                .font(.footnote).foregroundStyle(.secondary)
-        }
-    }
-
-    /// Eine Zeile der Monatsansicht. `line == nil` (Gesamt, Kategorien ohne Budget): nur Anzeige.
-    private func monthRow(name: String, data: BudgetMonth, line: BudgetLine?) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(name)
-                Spacer()
-                Text("ausgegeben \(Money.format(data.spent)) von \(Money.format(data.available))").monospacedDigit()
-                Text(data.remaining >= 0 ? "übrig \(Money.format(data.remaining))" : "überzogen \(Money.format(-data.remaining))")
-                    .monospacedDigit()
-                    .foregroundStyle(color(for: data.status))
-                    .frame(width: 170, alignment: .trailing)
-                if let line {
-                    Button { editing = line.category } label: { Image(systemName: "pencil") }
-                        .buttonStyle(.borderless).help("Budget bearbeiten")
-                    Button { removing = line.category } label: { Image(systemName: "trash") }
-                        .buttonStyle(.borderless).help("Budget in \(year) entfernen")
-                }
-            }
-            ProgressView(value: min(data.fractionUsed, 1))
-                .tint(color(for: data.status))
-            if data.carryIn != 0 {
-                Text("davon Übertrag \(Money.format(data.carryIn)) · Monatsbudget \(Money.format(data.budget))")
-                    .font(.caption).foregroundStyle(.secondary)
-            } else if data.budget > 0 {
-                Text("Monatsbudget \(Money.format(data.budget))").font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .padding(.vertical, 3)
     }
 
     // MARK: Jahresansicht

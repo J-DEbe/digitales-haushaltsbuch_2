@@ -6,7 +6,8 @@ jeweiligen Budgets einstellbar, Überzüge lassen sich mit einem Fenster ausglei
 Jahresbudget erhöhen oder manuell; jedes Jahr separat ansehbar, historische Budgets jederzeit
 nachtragbar). Die Jahresansicht zeigt je Budget einen Fortschrittsbalken mit tagesgenauer Soll-Marke
 (gebraucht | Soll – folgt der monatlichen Verteilung und dem heutigen Tag, grün unter bzw. rot über der Linie).
-Die Auswertungen zeigen jeden konfigurierbaren Tab als Tabelle oder als Liniendiagramm
+In „Buchungen" steht der Monats-Budget-Fortschritt der gewählten Monate als Panel rechts
+neben der Tabelle (grün unter dem Budget, rot darüber; ein-/ausblendbar). Die Auswertungen zeigen jeden konfigurierbaren Tab als Tabelle oder als Liniendiagramm
 (Monatsverlauf oder alle Jahre, jeweils mit Prognose bis Jahresende bzw. ins nächste Jahr).
 Buchungen können auch in Fremdwährungen (z. B. USD) mit eigenem
 Wechselkurs erfasst werden – alle Statistiken bleiben in Euro. Alles liegt in einer SQLite-Datei
