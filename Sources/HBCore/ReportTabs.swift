@@ -77,13 +77,13 @@ extension YearlyReport {
         }
     }
 
-    /// Ob der Bericht Einnahmen-Zeilen enthält – entscheidet, ob die Summenzeile
+    /// Ob der Bericht Einnahmen enthält – entscheidet, ob die Summenzeile
     /// „Einnahmen gesamt“ (und der Abschnitt in der Kopfzeile) überhaupt erscheint.
-    public var hasIncomeRows: Bool { rows.contains { $0.kind == .income } }
+    public var hasIncomeRows: Bool { rows.contains { $0.incomeMonths.contains { $0 != 0 } } }
 
-    /// Ob der Bericht Ausgaben-Zeilen enthält – entscheidet, ob die Summenzeile
+    /// Ob der Bericht Ausgaben enthält – entscheidet, ob die Summenzeile
     /// „Ausgaben gesamt“ (und der Abschnitt in der Kopfzeile) überhaupt erscheint.
-    public var hasExpenseRows: Bool { rows.contains { $0.kind == .expense } }
+    public var hasExpenseRows: Bool { rows.contains { $0.expenseMonths.contains { $0 != 0 } } }
 }
 
 /// Speicherung der Report-Tabs. HBCore definiert die Schnittstelle, HBStore implementiert

@@ -32,8 +32,8 @@ class StoreTestCase: XCTestCase {
 
     /// Legt die Kategorie bei Bedarf an (die Datenbank startet leer – es gibt keine
     /// Standardkategorien mehr). Jeder Test besitzt damit explizit seine Kategorien.
-    func category(_ name: String, _ kind: Kind) throws -> BookingCategory {
-        try ledger.ensureCategory(name: name, kind: kind)
+    func category(_ name: String) throws -> BookingCategory {
+        try ledger.ensureCategory(name: name)
     }
 
     @discardableResult

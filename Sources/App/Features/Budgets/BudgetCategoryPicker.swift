@@ -1,12 +1,12 @@
 import SwiftUI
 import HBCore
 
-/// Auswahl von Ausgaben-Kategorien, die ein Budget für ein Jahr bekommen sollen.
+/// Auswahl von Kategorien, die ein Budget für ein Jahr bekommen sollen.
 /// Die Monatsbeträge werden aus dem Vorjahr übernommen (falls vorhanden), sonst mit 0 gestartet.
 /// Kategorien mit Ausgaben ohne Budget sind voraussgewählt.
 struct BudgetCategoryPicker: View {
     let year: Int
-    /// Alle Ausgaben-Kategorien ohne Budget in `year`.
+    /// Alle Kategorien ohne Budget in `year`.
     let candidates: [BookingCategory]
     /// Kategorien, die voraussgewählt geöffnet wird (z. B. Kategorien mit Ausgaben).
     let preselected: Set<Int64>
@@ -25,7 +25,7 @@ struct BudgetCategoryPicker: View {
             Text("Die Monatsbeträge werden aus \(year - 1) übernommen, falls vorhanden – sonst mit 0 gestartet und per Stift anpassbar.")
                 .font(.callout).foregroundStyle(.secondary)
             if candidates.isEmpty {
-                Text("Alle Ausgaben-Kategorien haben bereits ein Budget in \(year).")
+                Text("Alle Kategorien haben bereits ein Budget in \(year).")
                     .foregroundStyle(.secondary)
             } else {
                 List(selection: $selected) {

@@ -23,36 +23,43 @@ public final class LedgerService {
 
     // MARK: Kategorien
 
-    public func categories(kind: Kind? = nil, includeInactive: Bool = false) throws -> [BookingCategory] {
-        try repository.categories(kind: kind, includeInactive: includeInactive)
+    public func categories(includeInactive: Bool = false) throws -> [BookingCategory] {
+        try repository.categories(includeInactive: includeInactive)
+    }
+
+    /// Welche Arten je Kategorie tatsächlich wirksame Buchungen haben (Badges in der
+    /// Kategorie-Liste); abgeleitet aus den Buchungen, nicht gespeichert.
+    public func usedKindsByCategory() throws -> [Int64: Set<Kind>] {
+        try repository.usedKindsByCategory()
     }
 
     /// Liefert die aktive Kategorie mit diesem Namen; legt sie an oder aktiviert sie wieder.
+    /// Der Name ist global eindeutig (Groß-/Kleinschreibung egal).
     /// (Auch der Einstiegspunkt für spätere Importer.)
-    public func ensureCategory(name: String, kind: Kind) throws -> BookingCategory {
+    public func ensureCategory(name: String) throws -> BookingCategory {
         let clean = try Self.cleanName(name)
-        let all = try repository.categories(kind: kind, includeInactive: true)
+        let all = try repository.categories(includeInactive: true)
         if let existing = all.first(where: { $0.name.caseInsensitiveCompare(clean) == .orderedSame }) {
             if !existing.isActive { try repository.setCategoryActive(id: existing.id, isActive: true) }
-            return BookingCategory(id: existing.id, name: existing.name, kind: kind, isActive: true)
+            return BookingCategory(id: existing.id, name: existing.name, isActive: true)
         }
-        return try repository.insertCategory(name: clean, kind: kind)
+        return try repository.insertCategory(name: clean)
     }
 
-    public func addCategory(name: String, kind: Kind) throws -> BookingCategory {
+    public func addCategory(name: String) throws -> BookingCategory {
         let clean = try Self.cleanName(name)
-        let all = try repository.categories(kind: kind, includeInactive: false)
+        let all = try repository.categories(includeInactive: false)
         if all.contains(where: { $0.name.caseInsensitiveCompare(clean) == .orderedSame }) {
             throw LedgerError.invalid("Die Kategorie „\(clean)“ gibt es bereits.")
         }
-        return try ensureCategory(name: clean, kind: kind)
+        return try ensureCategory(name: clean)
     }
 
     public func renameCategory(id: Int64, name: String) throws {
         let clean = try Self.cleanName(name)
-        let all = try repository.categories(kind: nil, includeInactive: true)
-        guard let category = all.first(where: { $0.id == id }) else { throw LedgerError.invalid("Kategorie nicht gefunden.") }
-        if all.contains(where: { $0.id != id && $0.kind == category.kind && $0.name.caseInsensitiveCompare(clean) == .orderedSame }) {
+        let all = try repository.categories(includeInactive: true)
+        guard all.contains(where: { $0.id == id }) else { throw LedgerError.invalid("Kategorie nicht gefunden.") }
+        if all.contains(where: { $0.id != id && $0.name.caseInsensitiveCompare(clean) == .orderedSame }) {
             throw LedgerError.invalid("Die Kategorie „\(clean)“ gibt es bereits.")
         }
         try repository.renameCategory(id: id, name: clean)
@@ -71,17 +78,14 @@ public final class LedgerService {
     /// Ohne Zielkategorie kann nur eine unverwendete Kategorie gelöscht werden; verwendete
     /// Kategorien lehnt die Datenbank mit „Kategorie wird noch verwendet“ ab.
     public func deleteCategory(id: Int64, reassignTo targetID: Int64? = nil) throws {
-        let all = try repository.categories(kind: nil, includeInactive: true)
-        guard let category = all.first(where: { $0.id == id }) else {
+        let all = try repository.categories(includeInactive: true)
+        guard all.contains(where: { $0.id == id }) else {
             throw LedgerError.invalid("Kategorie nicht gefunden.")
         }
         if let targetID {
             guard targetID != id else { throw LedgerError.invalid("Die Zielkategorie muss eine andere Kategorie sein.") }
-            guard let target = all.first(where: { $0.id == targetID }) else {
+            guard all.contains(where: { $0.id == targetID }) else {
                 throw LedgerError.invalid("Zielkategorie nicht gefunden.")
-            }
-            guard target.kind == category.kind else {
-                throw LedgerError.invalid("Die Zielkategorie muss dieselbe Art haben (\(category.kind.pluralLabel)).")
             }
             try repository.reassignBookings(from: id, to: targetID)
             try budgetRepository.reassignBudgets(from: id, to: targetID)
@@ -109,9 +113,9 @@ public final class LedgerService {
     @discardableResult
     public func save(_ draft: BookingDraft) throws -> Int64 {
         guard draft.amountCents > 0 else { throw LedgerError.invalid("Der Betrag muss größer als 0 sein.") }
-        let all = try repository.categories(kind: nil, includeInactive: true)
-        guard let category = all.first(where: { $0.id == draft.categoryID }), category.kind == draft.kind else {
-            throw LedgerError.invalid("Die Kategorie passt nicht zur Buchungsart.")
+        let all = try repository.categories(includeInactive: true)
+        guard let category = all.first(where: { $0.id == draft.categoryID }) else {
+            throw LedgerError.invalid("Die Kategorie existiert nicht.")
         }
         if !category.isActive {
             // Eine bestehende Buchung darf ihre (inzwischen deaktivierte) Kategorie behalten.
@@ -180,23 +184,32 @@ public final class LedgerService {
     public func yearlyReport(year: Int) throws -> YearlyReport {
         let sums = try repository.monthlySums(year: year)
         var categoriesByID: [Int64: BookingCategory] = [:]
-        for category in try repository.categories(kind: nil, includeInactive: true) { categoriesByID[category.id] = category }
-        var monthsByCategory: [Int64: [Int]] = [:]
+        for category in try repository.categories(includeInactive: true) { categoriesByID[category.id] = category }
+        // Eine Zeile je Kategorie: Einnahmen und Ausgaben werden getrennt gesammelt
+        // und die Monatsbeträge netto (Einnahmen − Ausgaben) gezeigt.
+        var incomeByCategory: [Int64: [Int]] = [:]
+        var expenseByCategory: [Int64: [Int]] = [:]
         for sum in sums where (1...12).contains(sum.month) {
-            var months = monthsByCategory[sum.categoryID] ?? Array(repeating: 0, count: 12)
-            months[sum.month - 1] = sum.cents
-            monthsByCategory[sum.categoryID] = months
-        }
-        var rows: [ReportRow] = []
-        for (id, months) in monthsByCategory {
-            if let category = categoriesByID[id] {
-                rows.append(ReportRow(categoryID: id, name: category.name, kind: category.kind, months: months))
+            if sum.kind == .income {
+                var months = incomeByCategory[sum.categoryID] ?? Array(repeating: 0, count: 12)
+                months[sum.month - 1] = sum.cents
+                incomeByCategory[sum.categoryID] = months
+            } else {
+                var months = expenseByCategory[sum.categoryID] ?? Array(repeating: 0, count: 12)
+                months[sum.month - 1] = sum.cents
+                expenseByCategory[sum.categoryID] = months
             }
         }
-        rows.sort { a, b in
-            if a.kind != b.kind { return a.kind == .income }   // Einnahmen zuerst
-            return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+        var rows: [ReportRow] = []
+        for id in Set(incomeByCategory.keys).union(expenseByCategory.keys) {
+            guard let category = categoriesByID[id] else { continue }
+            let income = incomeByCategory[id] ?? Array(repeating: 0, count: 12)
+            let expense = expenseByCategory[id] ?? Array(repeating: 0, count: 12)
+            rows.append(ReportRow(categoryID: id, name: category.name,
+                                  months: zip(income, expense).map { $0 - $1 },
+                                  incomeMonths: income, expenseMonths: expense))
         }
+        rows.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         return YearlyReport(year: year, rows: rows)
     }
 
@@ -212,7 +225,7 @@ public final class LedgerService {
 
     // MARK: Automatische Kategorisierung
 
-    public func rules(kind: Kind? = nil) throws -> [KeywordRule] { try ruleRepository.rules(kind: kind) }
+    public func rules() throws -> [KeywordRule] { try ruleRepository.rules() }
 
     public func addRule(keyword: String, categoryID: Int64) throws {
         let clean = keyword.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ").lowercased()
@@ -222,7 +235,7 @@ public final class LedgerService {
 
     public func deleteRule(id: Int64) throws { try ruleRepository.deleteRule(id: id) }
 
-    public func suggestCategory(description: String, kind: Kind) throws -> Int64? {
-        strategy.suggest(description: description, kind: kind, rules: try ruleRepository.rules(kind: kind))
+    public func suggestCategory(description: String) throws -> Int64? {
+        strategy.suggest(description: description, rules: try ruleRepository.rules())
     }
 }

@@ -32,12 +32,15 @@ public struct BudgetMonth: Equatable, Sendable {
     public let month: Int       // 1...12
     public let budget: Int      // geplant für diesen Monat
     public let carryIn: Int     // Übertrag aus dem Vormonat (kann negativ sein)
-    public let spent: Int       // wirksame Ausgaben
+    /// Netto-Verbrauch: wirksame Ausgaben minus wirksame Einnahmen derselben
+    /// Kategorie (kann negativ sein – dann ist der Monat nicht überzogen).
+    public let spent: Int
 
     public var available: Int { budget + carryIn }
     public var remaining: Int { available - spent }
 
     public var status: BudgetStatus {
+        guard spent > 0 else { return .ok }   // negatives Netto-Verbrauch ist nie überzogen
         if spent > available { return .over }
         if available > 0 && spent * 10 >= available * 8 { return .warning }   // ab 80 %, exakt in ganzen Cent
         return .ok
@@ -45,8 +48,9 @@ public struct BudgetMonth: Equatable, Sendable {
 
     /// Anteil von `available`, der verbraucht ist (0...∞).
     public var fractionUsed: Double {
+        guard spent > 0 else { return 0 }
         if available > 0 { return Double(spent) / Double(available) }
-        return spent > 0 ? 1 : 0
+        return 1
     }
 
     public init(month: Int, budget: Int, carryIn: Int, spent: Int) {
@@ -237,11 +241,13 @@ public final class BudgetService {
     // MARK: Lesen
 
     /// Der Plan für ein Jahr: nur Kategorien mit Budgetzeilen (ausdrücklich ausgewählt).
-    /// Kategorien mit Ausgaben ohne Budget wandern nach `unbudgeted`.
+    /// Kategorien mit Ausgaben ohne Budget wandern nach `unbudgeted` (Kategorien mit
+    /// reinen Einnahmen nicht – sie verbrauchen nichts). Budgets gibt es für jede
+    /// Kategorie; `spent` ist Ausgaben minus Einnahmen derselben Kategorie.
     /// Jedes Budget überträgt nach seinen eigenen Regeln (`policy(categoryID:year:)`),
     /// Kategorien ohne eigenen Eintrag nach `defaultPolicy`.
     public func plan(year: Int) throws -> BudgetPlan {
-        let categories = try ledgerRepository.categories(kind: .expense, includeInactive: true)
+        let categories = try ledgerRepository.categories(includeInactive: true)
         var budgetByCategory: [Int64: [Int]] = [:]
         for entry in try budgetRepository.budgets(year: year) where (1...12).contains(entry.month) {
             var months = budgetByCategory[entry.categoryID] ?? Array(repeating: 0, count: 12)
@@ -251,10 +257,12 @@ public final class BudgetService {
         var policyByCategory: [Int64: BudgetPolicy] = [:]
         for entry in try budgetRepository.policies(year: year) { policyByCategory[entry.categoryID] = entry.policy }
         var spentByCategory: [Int64: [Int]] = [:]
-        for sum in try ledgerRepository.monthlySums(year: year) where sum.kind == .expense && (1...12).contains(sum.month) {
+        var hasExpense: Set<Int64> = []
+        for sum in try ledgerRepository.monthlySums(year: year) where (1...12).contains(sum.month) {
             var months = spentByCategory[sum.categoryID] ?? Array(repeating: 0, count: 12)
-            months[sum.month - 1] = sum.cents
+            months[sum.month - 1] += sum.kind == .expense ? sum.cents : -sum.cents
             spentByCategory[sum.categoryID] = months
+            if sum.kind == .expense { hasExpense.insert(sum.categoryID) }
         }
         var lines: [BudgetLine] = []
         var unbudgeted: [BudgetLine] = []
@@ -265,7 +273,7 @@ public final class BudgetService {
                 lines.append(BudgetLine(category: category,
                                         months: Self.rollover(budget: budget, spent: spent ?? [],
                                                               policy: policyByCategory[category.id] ?? defaultPolicy)))
-            } else if let spent {
+            } else if let spent, hasExpense.contains(category.id) {
                 unbudgeted.append(BudgetLine(category: category,
                                              months: Self.rollover(budget: [], spent: spent, policy: defaultPolicy)))
             }
@@ -301,9 +309,9 @@ public final class BudgetService {
 
     private func validate(categoryID: Int64, year: Int) throws {
         guard Self.isValidYear(year) else { throw LedgerError.invalid("Das Jahr muss zwischen \(Self.minYear) und \(Self.maxYear) liegen.") }
-        let categories = try ledgerRepository.categories(kind: .expense, includeInactive: true)
+        let categories = try ledgerRepository.categories(includeInactive: true)
         guard categories.contains(where: { $0.id == categoryID }) else {
-            throw LedgerError.invalid("Budgets gibt es nur für Ausgaben-Kategorien.")
+            throw LedgerError.invalid("Kategorie nicht gefunden.")
         }
     }
 
@@ -322,9 +330,9 @@ public final class BudgetService {
     @discardableResult
     public func addBudgets(categoryIDs: [Int64], year: Int, seedFromYear: Int? = nil, policy: BudgetPolicy? = nil) throws -> Int {
         guard Self.isValidYear(year) else { throw LedgerError.invalid("Das Jahr muss zwischen \(Self.minYear) und \(Self.maxYear) liegen.") }
-        let categories = try ledgerRepository.categories(kind: .expense, includeInactive: true)
+        let categories = try ledgerRepository.categories(includeInactive: true)
         for id in categoryIDs where !categories.contains(where: { $0.id == id }) {
-            throw LedgerError.invalid("Budgets gibt es nur für Ausgaben-Kategorien.")
+            throw LedgerError.invalid("Kategorie nicht gefunden.")
         }
         var seed: [Int64: [Int]] = [:]
         if let seedFromYear {

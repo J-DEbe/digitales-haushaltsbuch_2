@@ -6,8 +6,11 @@ import XCTest
 /// alles ohne Datenbank prüfbar.
 final class ReportForecastTests: XCTestCase {
     private func row(_ id: Int64, _ name: String, _ kind: Kind, _ months: [Int]) -> ReportRow {
-        ReportRow(categoryID: id, name: name, kind: kind,
-                  months: months + Array(repeating: 0, count: 12 - months.count))
+        let padded = months + Array(repeating: 0, count: 12 - months.count)
+        return ReportRow(categoryID: id, name: name,
+                         months: kind == .income ? padded : padded.map { -$0 },
+                         incomeMonths: kind == .income ? padded : Array(repeating: 0, count: 12),
+                         expenseMonths: kind == .expense ? padded : Array(repeating: 0, count: 12))
     }
 
     // MARK: average(ofLast:)

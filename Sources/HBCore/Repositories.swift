@@ -5,8 +5,12 @@ import Foundation
 
 public protocol LedgerRepository {
     // Kategorien
-    func categories(kind: Kind?, includeInactive: Bool) throws -> [BookingCategory]
-    func insertCategory(name: String, kind: Kind) throws -> BookingCategory
+    func categories(includeInactive: Bool) throws -> [BookingCategory]
+    func insertCategory(name: String) throws -> BookingCategory
+    /// Welche Arten (Einnahme/Ausgabe) je Kategorie tatsächlich wirksame Buchungen
+    /// haben – abgeleitet aus den Buchungen, nie gespeichert. Fehlt eine ID, hat die
+    /// Kategorie keine wirksamen Buchungen.
+    func usedKindsByCategory() throws -> [Int64: Set<Kind>]
     func renameCategory(id: Int64, name: String) throws
     func setCategoryActive(id: Int64, isActive: Bool) throws
     /// Löscht eine Kategorie endgültig. Die Datenbank schützt selbst: Sie lehnt ab,
@@ -40,7 +44,7 @@ public protocol LedgerRepository {
 }
 
 public protocol RuleRepository {
-    func rules(kind: Kind?) throws -> [KeywordRule]
+    func rules() throws -> [KeywordRule]
     func addRule(keyword: String, categoryID: Int64) throws
     func deleteRule(id: Int64) throws
 }

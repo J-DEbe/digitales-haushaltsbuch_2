@@ -18,9 +18,10 @@ private enum PromptRequest: Identifiable {
 /// Kategorien verwalten (deaktivieren oder löschen) und Stichwort-Regeln für die automatische Zuordnung pflegen.
 struct CategoriesView: View {
     @Environment(AppModel.self) private var model
-    @State private var kind: Kind = .expense
     @State private var categories: [BookingCategory] = []
     @State private var rules: [KeywordRule] = []
+    /// Abgeleitete Nutzung je Kategorie (aus den wirksamen Buchungen) für die Badges.
+    @State private var usedKinds: [Int64: Set<Kind>] = [:]
     @State private var categorySelection: BookingCategory.ID?
     @State private var ruleSelection: KeywordRule.ID?
     @State private var prompt: PromptRequest?
@@ -32,11 +33,6 @@ struct CategoriesView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Picker("Anzeigen", selection: $kind) {
-                ForEach(Kind.allCases) { Text($0.pluralLabel).tag($0) }
-            }
-            .pickerStyle(.segmented).frame(width: 260)
-
             HSplitView {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Kategorien").font(.headline)
@@ -53,6 +49,7 @@ struct CategoriesView: View {
                         HStack {
                             Text(category.name)
                             Spacer()
+                            Text(usageBadge(for: category.id)).foregroundStyle(.secondary)
                             if !category.isActive { Text("deaktiviert").foregroundStyle(.secondary) }
                         }
                     }
@@ -82,11 +79,6 @@ struct CategoriesView: View {
         .padding()
         .navigationTitle("Kategorien")
         .task(id: model.revision) { load() }
-        .onChange(of: kind) { _, _ in
-            categorySelection = nil
-            ruleSelection = nil
-            load()
-        }
         .sheet(item: $prompt) { request in promptSheet(for: request) }
         .sheet(item: $deleteCandidate) { category in
             DeleteCategorySheet(category: category,
@@ -112,7 +104,7 @@ struct CategoriesView: View {
         switch request {
         case .newCategory:
             PromptSheet(title: "Kategorie hinzufügen", label: "Name:", submitTitle: "Hinzufügen") { name in
-                _ = try model.ledger.addCategory(name: name, kind: kind)
+                _ = try model.ledger.addCategory(name: name)
                 model.didChange()
             }
         case .rename(let category):
@@ -130,10 +122,25 @@ struct CategoriesView: View {
         }
     }
 
+    /// Abgeleiteter Hinweis, welche Arten die Kategorie tatsächlich enthält.
+    private func usageBadge(for categoryID: Int64) -> String {
+        switch usedKinds[categoryID] {
+        case .some(let kinds) where kinds.contains(.income) && kinds.contains(.expense):
+            return "Einnahmen + Ausgaben"
+        case .some(let kinds) where kinds.contains(.income):
+            return "Einnahmen"
+        case .some(let kinds) where kinds.contains(.expense):
+            return "Ausgaben"
+        default:
+            return "noch keine Buchungen"
+        }
+    }
+
     private func load() {
         do {
-            categories = try model.ledger.categories(kind: kind, includeInactive: true)
-            rules = try model.ledger.rules(kind: kind)
+            categories = try model.ledger.categories(includeInactive: true)
+            rules = try model.ledger.rules()
+            usedKinds = try model.ledger.usedKindsByCategory()
         } catch {
             message = error.localizedDescription
         }
@@ -170,7 +177,7 @@ struct CategoriesView: View {
 /// Kategorien; die Datenbank sagt sonst „Kategorie wird noch verwendet“).
 private struct DeleteCategorySheet: View {
     let category: BookingCategory
-    /// Alle anderen Kategorien der angezeigten Art (die Liste ist nach Art gefiltert).
+    /// Alle anderen Kategorien (art-neutral – jede Kategorie ist ein gültiges Ziel).
     let candidates: [BookingCategory]
     /// Löscht die Kategorie; wirft einen Fehler, wenn das nicht (ohne oder mit Ziel) geht.
     let onDelete: (Int64?) throws -> Void

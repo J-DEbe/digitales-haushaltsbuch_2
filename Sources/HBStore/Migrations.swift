@@ -27,6 +27,7 @@ enum Migrations {
         Migration(version: 5, name: "Person je Buchung („Wer?“)", sql: v5),
         Migration(version: 6, name: "Fremdwährungen mit Wechselkurs je Buchung", sql: v6),
         Migration(version: 7, name: "Übertrags-Regeln je Budget", sql: v7),
+        Migration(version: 8, name: "Kategorien art-neutral (kein type, Name global eindeutig)", sql: v8),
     ]
 
     static let v1 = """
@@ -163,6 +164,104 @@ enum Migrations {
         warn_on_overspend INTEGER NOT NULL DEFAULT 1 CHECK(warn_on_overspend IN (0, 1)),
         PRIMARY KEY(category_id, year)) WITHOUT ROWID;
     DROP TRIGGER trg_categories_delete;
+    CREATE TRIGGER trg_categories_delete BEFORE DELETE ON categories
+    BEGIN
+        SELECT RAISE(ABORT, 'Kategorie wird noch verwendet')
+        WHERE EXISTS (SELECT 1 FROM transactions WHERE category_id = OLD.id)
+           OR EXISTS (SELECT 1 FROM budgets WHERE category_id = OLD.id)
+           OR EXISTS (SELECT 1 FROM budget_policies WHERE category_id = OLD.id);
+    END;
+    """
+
+    /// Kategorien werden art-neutral: Die Spalte `type` entfällt, der Name ist nun
+    /// global eindeutig (Groß-/Kleinschreibung egal) – dieselbe Kategorie kann
+    /// Einnahmen und Ausgaben enthalten. Bestehende gleichnamige Kategorien
+    /// (Einnahme- und Ausgabe-Variante) werden auf die niedrigste ID zusammengelegt:
+    /// Buchungen wechseln dorthin, Budgets werden addiert, Übertrags-Regeln und
+    /// Stichwort-Regeln wandern mit (Dubletten werden ignoriert).
+    /// `transactions` bekommt den Fremdschlüssel nur noch auf `category_id`;
+    /// die Trigger prüfen nur noch die Existenz der Kategorie.
+    static let v8 = """
+    DROP TRIGGER IF EXISTS trg_transactions_insert;
+    DROP TRIGGER IF EXISTS trg_transactions_update;
+    CREATE TEMP TABLE category_remap AS
+        SELECT id AS old_id,
+               (SELECT MIN(c2.id) FROM categories c2 WHERE c2.name = c.name COLLATE NOCASE) AS new_id
+        FROM categories c;
+    UPDATE transactions SET category_id = (
+        SELECT new_id FROM category_remap WHERE old_id = transactions.category_id)
+        WHERE EXISTS (SELECT 1 FROM category_remap WHERE old_id = transactions.category_id);
+    INSERT INTO budgets(category_id, year, month, amount_cents)
+        SELECT r.new_id, b.year, b.month, b.amount_cents FROM budgets b
+        JOIN category_remap r ON r.old_id = b.category_id WHERE r.old_id <> r.new_id
+        ON CONFLICT(category_id, year, month)
+        DO UPDATE SET amount_cents = amount_cents + excluded.amount_cents;
+    DELETE FROM budgets WHERE category_id IN
+        (SELECT old_id FROM category_remap WHERE old_id <> new_id);
+    INSERT OR IGNORE INTO budget_policies(category_id, year, carry_unused, carry_overspend, warn_on_overspend)
+        SELECT r.new_id, p.year, p.carry_unused, p.carry_overspend, p.warn_on_overspend
+        FROM budget_policies p JOIN category_remap r ON r.old_id = p.category_id
+        WHERE r.old_id <> r.new_id;
+    DELETE FROM budget_policies WHERE category_id IN
+        (SELECT old_id FROM category_remap WHERE old_id <> new_id);
+    INSERT OR IGNORE INTO category_rules(keyword, category_id)
+        SELECT r.keyword, m.new_id FROM category_rules r
+        JOIN category_remap m ON m.old_id = r.category_id WHERE m.old_id <> m.new_id;
+    DELETE FROM category_rules WHERE category_id IN
+        (SELECT old_id FROM category_remap WHERE old_id <> new_id);
+    DROP TABLE category_remap;
+
+    CREATE TABLE categories_new(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        color TEXT, icon TEXT,
+        is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1)),
+        UNIQUE(name COLLATE NOCASE));
+    INSERT INTO categories_new(id, name, color, icon, is_active)
+        SELECT id, name, color, icon, is_active FROM categories
+        WHERE id IN (SELECT MIN(id) FROM categories GROUP BY name COLLATE NOCASE)
+        ORDER BY id;
+    DROP INDEX IF EXISTS idx_categories_id_type;
+    DROP TRIGGER trg_categories_type;
+    DROP TABLE categories;
+    ALTER TABLE categories_new RENAME TO categories;
+
+    CREATE TABLE transactions_new(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        date TEXT NOT NULL
+            CHECK(date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(date) IS date),
+        amount_cents INTEGER NOT NULL CHECK(amount_cents > 0),
+        type TEXT NOT NULL CHECK(type IN ('income','expense')),
+        category_id INTEGER NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        person TEXT NOT NULL DEFAULT '',
+        currency TEXT NOT NULL DEFAULT 'EUR'
+            CHECK(currency GLOB '[A-Z][A-Z][A-Z]'),
+        rate_ppm INTEGER NOT NULL DEFAULT 1000000
+            CHECK(rate_ppm BETWEEN 1 AND 100000000),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        deleted_at TEXT,
+        FOREIGN KEY(category_id) REFERENCES categories(id) ON DELETE RESTRICT);
+    INSERT INTO transactions_new(id, date, amount_cents, type, category_id, description, person, currency,
+                                  rate_ppm, created_at, updated_at, deleted_at)
+        SELECT id, date, amount_cents, type, category_id, description, person, currency,
+               rate_ppm, created_at, updated_at, deleted_at FROM transactions;
+    DROP TABLE transactions;
+    ALTER TABLE transactions_new RENAME TO transactions;
+    CREATE INDEX idx_transactions_report ON transactions(date, category_id, type, amount_cents, deleted_at);
+    CREATE INDEX idx_transactions_category ON transactions(category_id);
+
+    CREATE TRIGGER trg_transactions_insert BEFORE INSERT ON transactions
+    BEGIN
+        SELECT RAISE(ABORT, 'Kategorie existiert nicht')
+        WHERE NOT EXISTS (SELECT 1 FROM categories WHERE id = NEW.category_id);
+    END;
+    CREATE TRIGGER trg_transactions_update BEFORE UPDATE OF category_id ON transactions
+    BEGIN
+        SELECT RAISE(ABORT, 'Kategorie existiert nicht')
+        WHERE NOT EXISTS (SELECT 1 FROM categories WHERE id = NEW.category_id);
+    END;
     CREATE TRIGGER trg_categories_delete BEFORE DELETE ON categories
     BEGIN
         SELECT RAISE(ABORT, 'Kategorie wird noch verwendet')

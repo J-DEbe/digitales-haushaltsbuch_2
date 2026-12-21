@@ -10,16 +10,17 @@ public enum Kind: String, CaseIterable, Identifiable, Hashable, Sendable {
     public var pluralLabel: String { self == .income ? "Einnahmen" : "Ausgaben" }
 }
 
+/// Eine Kategorie ist art-neutral: Ob eine Buchung Einnahme oder Ausgabe ist,
+/// entscheidet allein die Buchung (`Booking.kind`) – dieselbe Kategorie kann
+/// beides enthalten. Der Name ist global eindeutig (Groß-/Kleinschreibung egal).
 public struct BookingCategory: Identifiable, Hashable, Sendable {
     public let id: Int64
     public var name: String
-    public let kind: Kind
     public var isActive: Bool
 
-    public init(id: Int64, name: String, kind: Kind, isActive: Bool) {
+    public init(id: Int64, name: String, isActive: Bool) {
         self.id = id
         self.name = name
-        self.kind = kind
         self.isActive = isActive
     }
 }
@@ -88,20 +89,20 @@ public struct BookingDraft: Sendable {
 }
 
 /// Stichwort-Regel für die automatische Kategorisierung.
+/// Stichwort-Regel für die automatische Kategorisierung. Regeln sind art-neutral:
+/// Ein Stichwort schlägt die Kategorie unabhängig von Einnahme/Ausgabe vor.
 public struct KeywordRule: Identifiable, Hashable, Sendable {
     public let id: Int64
     public let keyword: String
     public let categoryID: Int64
     public let categoryName: String
-    public let kind: Kind
     public let categoryIsActive: Bool
 
-    public init(id: Int64, keyword: String, categoryID: Int64, categoryName: String, kind: Kind, categoryIsActive: Bool) {
+    public init(id: Int64, keyword: String, categoryID: Int64, categoryName: String, categoryIsActive: Bool) {
         self.id = id
         self.keyword = keyword
         self.categoryID = categoryID
         self.categoryName = categoryName
-        self.kind = kind
         self.categoryIsActive = categoryIsActive
     }
 }
@@ -132,19 +133,26 @@ public struct MonthlySum: Hashable, Sendable {
     }
 }
 
+/// Eine Zeile des Jahresberichts: genau eine pro Kategorie. `months` ist der
+/// Netto-Wert je Monat (`incomeMonths - expenseMonths`) – eine Kategorie kann
+/// beides enthalten. Die getrennten Einnahmen-/Ausgaben-Monate bleiben erhalten,
+/// damit Summenzeilen und Diagramme unverändert funktionieren.
 public struct ReportRow: Identifiable, Hashable, Sendable {
     public var id: Int64 { categoryID }
     public let categoryID: Int64
     public let name: String
-    public let kind: Kind
-    public let months: [Int]   // genau 12 Werte
+    public let months: [Int]        // Netto je Monat, genau 12 Werte
+    public let incomeMonths: [Int]  // Einnahmen je Monat, genau 12 Werte
+    public let expenseMonths: [Int] // Ausgaben je Monat, genau 12 Werte
     public var total: Int { months.reduce(0, +) }
 
-    public init(categoryID: Int64, name: String, kind: Kind, months: [Int]) {
+    public init(categoryID: Int64, name: String, months: [Int],
+                incomeMonths: [Int], expenseMonths: [Int]) {
         self.categoryID = categoryID
         self.name = name
-        self.kind = kind
         self.months = months
+        self.incomeMonths = incomeMonths
+        self.expenseMonths = expenseMonths
     }
 }
 
@@ -157,16 +165,16 @@ public struct YearlyReport: Sendable {
         self.rows = rows
     }
 
-    private func sum(_ kind: Kind) -> [Int] {
+    private func sum(_ months: (ReportRow) -> [Int]) -> [Int] {
         var result = Array(repeating: 0, count: 12)
-        for row in rows where row.kind == kind {
-            for month in 0..<12 { result[month] += row.months[month] }
+        for row in rows {
+            for month in 0..<12 { result[month] += months(row)[month] }
         }
         return result
     }
 
-    public var incomeByMonth: [Int] { sum(.income) }
-    public var expenseByMonth: [Int] { sum(.expense) }
+    public var incomeByMonth: [Int] { sum(\.incomeMonths) }
+    public var expenseByMonth: [Int] { sum(\.expenseMonths) }
     public var balanceByMonth: [Int] { zip(incomeByMonth, expenseByMonth).map { $0 - $1 } }
     public var totals: Totals { Totals(income: incomeByMonth.reduce(0, +), expense: expenseByMonth.reduce(0, +)) }
 }

@@ -11,7 +11,7 @@ final class LedgerTests: StoreTestCase {
     }
 
     func testMonthAndYearTotals() throws {
-        let salary = try category("Gehalt", .income), food = try category("Lebensmittel", .expense)
+        let salary = try category("Gehalt"), food = try category("Lebensmittel")
         try add("2026-12-01", 300_000, .income, salary)
         try add("2026-12-02", 4250, .expense, food)
         try add("2026-11-30", 1000, .expense, food)
@@ -23,7 +23,7 @@ final class LedgerTests: StoreTestCase {
     }
 
     func testMonthBoundaries() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         for (day, cents) in [("2026-01-31", 100), ("2026-02-01", 200), ("2026-12-31", 400), ("2027-01-01", 800)] {
             try add(day, cents, .expense, food)
         }
@@ -33,7 +33,7 @@ final class LedgerTests: StoreTestCase {
     }
 
     func testListIsNewestFirstAndFilterByKind() throws {
-        let food = try category("Lebensmittel", .expense), salary = try category("Gehalt", .income)
+        let food = try category("Lebensmittel"), salary = try category("Gehalt")
         try add("2026-03-01", 100, .expense, food)
         try add("2026-03-05", 200, .expense, food)
         try add("2026-03-03", 5000, .income, salary)
@@ -42,8 +42,8 @@ final class LedgerTests: StoreTestCase {
     }
 
     func testFilterByCategoryAndTotalsFollowTheFilter() throws {
-        let food = try category("Lebensmittel", .expense), rent = try category("Miete", .expense)
-        let salary = try category("Gehalt", .income)
+        let food = try category("Lebensmittel"), rent = try category("Miete")
+        let salary = try category("Gehalt")
         try add("2026-03-01", 100, .expense, food)
         try add("2026-03-02", 250, .expense, food)
         try add("2026-03-03", 900, .expense, rent)
@@ -61,15 +61,30 @@ final class LedgerTests: StoreTestCase {
     }
 
     func testValidation() throws {
-        let food = try category("Lebensmittel", .expense), salary = try category("Gehalt", .income)
-        XCTAssertThrowsError(try add("2026-12-01", 100, .expense, salary))   // Kategorie passt nicht zur Art
+        let food = try category("Lebensmittel")
         XCTAssertThrowsError(try add("2026-12-01", 0, .expense, food))
         XCTAssertThrowsError(try add("2026-12-01", -5, .expense, food))
         XCTAssertThrowsError(try ledger.totals(month: 3))                    // Monat ohne Jahr
     }
 
+    /// Eine Kategorie kann Einnahmen und Ausgaben enthalten (Art gehört zur Buchung).
+    func testCategoryCanHoldIncomeAndExpense() throws {
+        let shared = try category("Nebenkosten")
+        try add("2026-01-01", 1000, .expense, shared)
+        try add("2026-01-02", 400, .income, shared)
+        let used = try ledger.usedKindsByCategory()
+        XCTAssertEqual(used[shared.id], [.income, .expense])
+        XCTAssertEqual(try ledger.totals(year: 2026, month: 1, categoryID: shared.id), Totals(income: 400, expense: 1000))
+        let report = try ledger.yearlyReport(year: 2026)
+        XCTAssertEqual(report.rows.map(\.name), ["Nebenkosten"])
+        XCTAssertEqual(report.rows[0].months[0], -600, "Jahresbericht zeigt den Netto-Wert")
+        XCTAssertEqual(report.rows[0].incomeMonths[0], 400)
+        XCTAssertEqual(report.rows[0].expenseMonths[0], 1000)
+        XCTAssertEqual(report.totals, Totals(income: 400, expense: 1000))
+    }
+
     func testEditAndTrash() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         let id = try add("2026-12-01", 100, .expense, food, "alt")
         try ledger.save(BookingDraft(id: id, date: CalendarDate(iso: "2026-12-02")!, amountCents: 250,
                                      kind: .expense, categoryID: food.id, description: " neu ", person: " Anna "))
@@ -88,7 +103,7 @@ final class LedgerTests: StoreTestCase {
     }
 
     func testPersonIsOptionalAndFeedsSuggestions() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         // Ohne „Wer?“ bleibt das Feld leer.
         let anonymous = try add("2026-12-01", 100, .expense, food, "REWE")
         XCTAssertEqual(try ledger.bookings().first { $0.id == anonymous }?.person, "")
@@ -104,10 +119,10 @@ final class LedgerTests: StoreTestCase {
     }
 
     func testArchivedCategoryKeepsHistoryAndCanBeKeptWhenEditing() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         let id = try add("2026-12-01", 100, .expense, food)
         try ledger.setCategoryActive(id: food.id, isActive: false)
-        XCTAssertFalse(try ledger.categories(kind: .expense).contains { $0.id == food.id })
+        XCTAssertFalse(try ledger.categories().contains { $0.id == food.id })
         XCTAssertEqual(try ledger.bookings().first?.categoryID, food.id)
         // Bearbeiten mit der alten Kategorie bleibt erlaubt …
         try ledger.save(BookingDraft(id: id, date: CalendarDate(iso: "2026-12-01")!, amountCents: 150, kind: .expense, categoryID: food.id))
@@ -116,36 +131,36 @@ final class LedgerTests: StoreTestCase {
     }
 
     func testAddRenameAndDuplicateCategories() throws {
-        let pets = try ledger.addCategory(name: "  Haustier ", kind: .expense)
+        let pets = try ledger.addCategory(name: "  Haustier ")
         XCTAssertEqual(pets.name, "Haustier")
-        XCTAssertThrowsError(try ledger.addCategory(name: "haustier", kind: .expense))
-        XCTAssertThrowsError(try ledger.addCategory(name: "   ", kind: .expense))
+        XCTAssertThrowsError(try ledger.addCategory(name: "haustier"))
+        XCTAssertThrowsError(try ledger.addCategory(name: "   "))
         try ledger.renameCategory(id: pets.id, name: "Tiere")
-        _ = try ledger.addCategory(name: "Andere", kind: .expense)
+        _ = try ledger.addCategory(name: "Andere")
         XCTAssertThrowsError(try ledger.renameCategory(id: pets.id, name: "andere"))   // kollidiert mit „Andere“ (Groß-/Kleinschreibung egal)
-        let again = try ledger.addCategory(name: "Haustier", kind: .expense)   // Name ist wieder frei
+        let again = try ledger.addCategory(name: "Haustier")   // Name ist wieder frei
         XCTAssertNotEqual(again.id, pets.id)
     }
 
     func testAddingAnArchivedCategoryReactivatesIt() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try ledger.setCategoryActive(id: food.id, isActive: false)
-        let again = try ledger.addCategory(name: "Lebensmittel", kind: .expense)
+        let again = try ledger.addCategory(name: "Lebensmittel")
         XCTAssertEqual(again.id, food.id)
-        XCTAssertTrue(try ledger.categories(kind: .expense).contains { $0.id == food.id })
+        XCTAssertTrue(try ledger.categories().contains { $0.id == food.id })
     }
 
     func testYearlyReport() throws {
-        let salary = try category("Gehalt", .income), food = try category("Lebensmittel", .expense)
+        let salary = try category("Gehalt"), food = try category("Lebensmittel")
         try add("2026-01-05", 250_000, .income, salary)
         try add("2026-02-10", 1234, .expense, food)
         try add("2026-02-11", 66, .expense, food)
         try add("2025-02-10", 9999, .expense, food)
         let report = try ledger.yearlyReport(year: 2026)
-        XCTAssertEqual(report.rows.map(\.name), ["Gehalt", "Lebensmittel"])   // Einnahmen zuerst
+        XCTAssertEqual(report.rows.map(\.name), ["Gehalt", "Lebensmittel"])   // alphabetisch
         XCTAssertEqual(report.rows[0].months[0], 250_000)
-        XCTAssertEqual(report.rows[1].months[1], 1300)
-        XCTAssertEqual(report.rows[1].total, 1300)
+        XCTAssertEqual(report.rows[1].months[1], -1300)
+        XCTAssertEqual(report.rows[1].total, -1300)
         XCTAssertEqual(report.balanceByMonth[0], 250_000)
         XCTAssertEqual(report.balanceByMonth[1], -1300)
         XCTAssertEqual(report.totals.balance, 248_700)
@@ -153,7 +168,7 @@ final class LedgerTests: StoreTestCase {
     }
 
     func testYearsIncludeCurrentYear() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try add("2020-05-01", 100, .expense, food)
         let years = try ledger.years()
         XCTAssertTrue(years.contains(2020))
@@ -162,25 +177,25 @@ final class LedgerTests: StoreTestCase {
     }
 
     func testRulesSuggestCategories() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try ledger.addRule(keyword: "rewe", categoryID: food.id)   // Regeln pflegt der Nutzer selbst
-        XCTAssertEqual(try ledger.suggestCategory(description: "REWE Markt", kind: .expense), food.id)
-        XCTAssertNil(try ledger.suggestCategory(description: "REWE", kind: .income))
-        let pets = try ledger.addCategory(name: "Haustier", kind: .expense)
+        XCTAssertEqual(try ledger.suggestCategory(description: "REWE Markt"), food.id)
+        XCTAssertEqual(try ledger.suggestCategory(description: "REWE"), food.id, "Regeln sind art-neutral")
+        let pets = try ledger.addCategory(name: "Haustier")
         try ledger.addRule(keyword: "  Fressnapf ", categoryID: pets.id)
         try ledger.addRule(keyword: "fressnapf", categoryID: pets.id)   // Duplikat wird ignoriert
-        XCTAssertEqual(try ledger.rules(kind: .expense).filter { $0.categoryID == pets.id }.count, 1)
-        XCTAssertEqual(try ledger.suggestCategory(description: "Fressnapf Berlin", kind: .expense), pets.id)
-        let rule = try XCTUnwrap(try ledger.rules(kind: .expense).first { $0.categoryID == pets.id })
+        XCTAssertEqual(try ledger.rules().filter { $0.categoryID == pets.id }.count, 1)
+        XCTAssertEqual(try ledger.suggestCategory(description: "Fressnapf Berlin"), pets.id)
+        let rule = try XCTUnwrap(try ledger.rules().first { $0.categoryID == pets.id })
         try ledger.deleteRule(id: rule.id)
-        XCTAssertNil(try ledger.suggestCategory(description: "Fressnapf", kind: .expense))
+        XCTAssertNil(try ledger.suggestCategory(description: "Fressnapf"))
         XCTAssertThrowsError(try ledger.addRule(keyword: "", categoryID: pets.id))
     }
 
     // MARK: Löschen einer Kategorie
 
     func testDeleteUnusedCategoryRemovesItsRules() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try ledger.addRule(keyword: "rewe", categoryID: food.id)
         try ledger.deleteCategory(id: food.id)
         XCTAssertTrue(try ledger.categories(includeInactive: true).isEmpty)
@@ -188,7 +203,7 @@ final class LedgerTests: StoreTestCase {
     }
 
     func testDeleteInUseCategoryNeedsTarget() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try add("2026-12-01", 100, .expense, food)
         // Ohne Zielkategorie schützt die Datenbank die Kategorie mit Buchungen.
         XCTAssertThrowsError(try ledger.deleteCategory(id: food.id)) { error in
@@ -199,8 +214,8 @@ final class LedgerTests: StoreTestCase {
     }
 
     func testDeleteInUseCategoryMovesBookingsToTarget() throws {
-        let food = try category("Lebensmittel", .expense)
-        let pets = try category("Haustier", .expense)
+        let food = try category("Lebensmittel")
+        let pets = try category("Haustier")
         try ledger.addRule(keyword: "rewe", categoryID: food.id)
         try add("2026-12-01", 100, .expense, food, "Futter")
         let trashedID = try add("2026-12-02", 200, .expense, food, "Alt")
@@ -216,8 +231,8 @@ final class LedgerTests: StoreTestCase {
     }
 
     func testDeleteCategoryMergesBudgetsWithTarget() throws {
-        let food = try category("Lebensmittel", .expense)
-        let pets = try category("Haustier", .expense)
+        let food = try category("Lebensmittel")
+        let pets = try category("Haustier")
         var foodMonths = Array(repeating: 0, count: 12)
         foodMonths[2] = 10_000   // März
         foodMonths[3] = 700      // April
@@ -239,20 +254,29 @@ final class LedgerTests: StoreTestCase {
     }
 
     func testDeleteCategoryRejectsInvalidTargets() throws {
-        let food = try category("Lebensmittel", .expense)
-        let salary = try category("Gehalt", .income)
+        let food = try category("Lebensmittel")
+        _ = try category("Gehalt")
         XCTAssertThrowsError(try ledger.deleteCategory(id: food.id, reassignTo: food.id))       // nicht auf sich selbst
-        XCTAssertThrowsError(try ledger.deleteCategory(id: food.id, reassignTo: salary.id))     // falsche Art
         XCTAssertThrowsError(try ledger.deleteCategory(id: food.id, reassignTo: 999_999))       // Ziel existiert nicht
         XCTAssertThrowsError(try ledger.deleteCategory(id: 999_999))                            // Kategorie existiert nicht
         XCTAssertEqual(try ledger.categories().count, 2)
     }
 
+    func testDeleteCategoryMovesBookingsToCategoryOfOtherKind() throws {
+        // Jede Kategorie ist ein gültiges Ziel – auch wenn Buchungen ihre Art wechseln.
+        let food = try category("Lebensmittel")
+        let salary = try category("Gehalt")
+        try add("2026-12-01", 100, .expense, food)
+        try ledger.deleteCategory(id: food.id, reassignTo: salary.id)
+        XCTAssertEqual(try ledger.bookings().first?.categoryID, salary.id)
+        XCTAssertEqual(try ledger.bookings().first?.kind, .expense)
+    }
+
     func testDeleteInactiveCategoryInUseWithTarget() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try add("2026-12-01", 100, .expense, food)
         try ledger.setCategoryActive(id: food.id, isActive: false)
-        let pets = try category("Haustier", .expense)
+        let pets = try category("Haustier")
         try ledger.deleteCategory(id: food.id, reassignTo: pets.id)
         XCTAssertEqual(try ledger.bookings().first?.categoryID, pets.id)
     }

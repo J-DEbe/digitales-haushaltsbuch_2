@@ -85,7 +85,7 @@ extension DatabaseManager {
 
     /// Legt Kategorien an/ordnet sie zu und überträgt Buchungen, Regeln und Budgets – alles in einer Transaktion.
     private func merge(from source: DatabaseManager) throws -> DatabaseImportReport {
-        struct TargetCategory { let name: String; let type: String; let id: Int64 }
+        struct TargetCategory { let name: String; let id: Int64 }
         struct BookingKey: Hashable {
             let date: String; let cents: Int; let type: String
             let categoryID: Int64; let description: String; let person: String; let trashed: Bool
@@ -96,28 +96,28 @@ extension DatabaseManager {
             var categoriesAdded = 0
             var idMap: [Int64: Int64] = [:]   // Kategorie-ID in der Quelle → ID im Ziel
 
-            // Kategorien: exakt oder ignoriert die Groß-/Kleinschreibung wiederverwenden, sonst anlegen.
-            var targets: [TargetCategory] = try database.query("SELECT id, name, type FROM categories") {
-                TargetCategory(name: $0.text(1), type: $0.text(2), id: $0.int(0))
+            // Kategorien: Name ist global eindeutig (Groß-/Kleinschreibung egal) –
+            // vorhandene gleichnamige wiederverwenden, sonst anlegen.
+            var targets: [TargetCategory] = try database.query("SELECT id, name FROM categories") {
+                TargetCategory(name: $0.text(1), id: $0.int(0))
             }
             let sourceCategories = try source.database.query(
-                "SELECT id, name, type, is_active, color, icon FROM categories ORDER BY id") {
-                (id: $0.int(0), name: $0.text(1), type: $0.text(2), active: $0.int(3), color: $0.text(4), icon: $0.text(5))
+                "SELECT id, name, is_active, color, icon FROM categories ORDER BY id") {
+                (id: $0.int(0), name: $0.text(1), active: $0.int(2), color: $0.text(3), icon: $0.text(4))
             }
             for category in sourceCategories {
-                if let match = targets.first(where: { $0.name == category.name && $0.type == category.type })
-                    ?? targets.first(where: { $0.type == category.type
-                                                && $0.name.caseInsensitiveCompare(category.name) == .orderedSame }) {
+                if let match = targets.first(where: { $0.name == category.name })
+                    ?? targets.first(where: { $0.name.caseInsensitiveCompare(category.name) == .orderedSame }) {
                     idMap[category.id] = match.id
                     continue
                 }
                 let color = category.color.isEmpty ? nil : category.color
                 let icon = category.icon.isEmpty ? nil : category.icon
-                try database.run("INSERT INTO categories(name, type, color, icon, is_active) VALUES(?, ?, ?, ?, ?)",
-                                 [category.name, category.type, color, icon, category.active])
+                try database.run("INSERT INTO categories(name, color, icon, is_active) VALUES(?, ?, ?, ?)",
+                                 [category.name, color, icon, category.active])
                 let newID = database.lastInsertRowID
                 idMap[category.id] = newID
-                targets.append(TargetCategory(name: category.name, type: category.type, id: newID))
+                targets.append(TargetCategory(name: category.name, id: newID))
                 categoriesAdded += 1
             }
 

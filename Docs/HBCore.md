@@ -24,12 +24,12 @@ Reines Swift, nur Foundation. Kennt weder SQLite noch SwiftUI. Alles hier ist oh
 
 ```swift
 LedgerService(repository:rules:budgets:strategy:rateProvider:)
-  categories(kind:includeInactive:)  addCategory  ensureCategory  renameCategory  setCategoryActive
+  categories(includeInactive:)  usedKindsByCategory()  addCategory  ensureCategory  renameCategory  setCategoryActive
   deleteCategory(id:reassignTo:)
   bookings(year:month:kind:)  trashedBookings()  save(_ draft)  moveToTrash(id:)  restoreFromTrash(id:)
   years()  totals(year:month:)  yearlyReport(year:)
   knownPersons()  suggestedRate(for:date:)
-  rules(kind:)  addRule  deleteRule  suggestCategory(description:kind:)
+  rules()  addRule  deleteRule  suggestCategory(description:)
 
 BudgetService(budgets:ledger:defaultPolicy:)
   plan(year:) -> BudgetPlan      monthlyBudget(categoryID:year:)
@@ -48,7 +48,8 @@ Repositories enthalten *keine* Fachregeln, nur Speichern und Lesen.
 
 ## Wichtige Regeln
 
-- `save` prüft: Betrag > 0, Kategorie passt zur Art, Kategorie aktiv (eine bestehende Buchung darf ihre inzwischen deaktivierte Kategorie behalten).
+- `save` prüft: Betrag > 0, Kategorie existiert und ist aktiv (eine bestehende Buchung darf ihre inzwischen deaktivierte Kategorie behalten).
+- **Kategorien sind art-neutral:** Die Art (Einnahme/Ausgabe) gehört zur Buchung, nicht zur Kategorie; eine Kategorie kann beides enthalten, Stichwort-Regeln schlagen art-neutral. `usedKindsByCategory()` leitet die Benutzung aus den Buchungen ab. Der Jahresbericht zeigt eine Netto-Zeile je Kategorie (`months` = Einnahmen − Ausgaben; `incomeMonths`/`expenseMonths` bleiben für die Einnahmen-/Ausgaben-Summen erhalten). Budget-`spent` ist Ausgaben minus Einnahmen derselben Kategorie – negativ möglich und nie überzogen; `unbudgeted` listet nur Kategorien mit Ausgaben.
 - **Kategorien löschen:** `deleteCategory(id:reassignTo:)` hängt Buchungen und Budgets vorher auf die
   Zielkategorie um (Budgets gleicher Monate werden addiert, Stichwort-Regeln verschwinden mit). Ohne
   Ziel geht nur, was nicht gebraucht wird – die Datenbank schützt den Rest („Kategorie wird noch verwendet").

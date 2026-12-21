@@ -74,8 +74,7 @@ struct ReportTabEditor: View {
                             Text("Keine Kategorien vorhanden.")
                                 .foregroundStyle(.secondary)
                         } else {
-                            section(.income)
-                            section(.expense)
+                            categoryList
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -98,24 +97,20 @@ struct ReportTabEditor: View {
         .errorAlert($message)
     }
 
-    /// Abschnitt einer Art: Überschrift plus Auswahlzeilen, nur wenn es solchen gibt.
+    /// Eine flache, durchsuchte Liste aller Kategorien – eine Kategorie kann
+    /// Einnahmen und Ausgaben enthalten, daher keine Gruppierung nach Art.
     @ViewBuilder
-    private func section(_ kind: Kind) -> some View {
-        if !categories(of: kind).isEmpty {
-            Text(kind.pluralLabel)
-                .font(.caption).foregroundStyle(.secondary)
-            ForEach(categories(of: kind)) { category in
-                Toggle(isOn: binding(for: category.id)) {
-                    Text(category.isActive ? category.name : "\(category.name) (inaktiv)")
-                }
+    private var categoryList: some View {
+        ForEach(filteredCategories) { category in
+            Toggle(isOn: binding(for: category.id)) {
+                Text(category.isActive ? category.name : "\(category.name) (inaktiv)")
             }
         }
     }
 
-    /// Kategorien einer Art, durchsucht und alphabetisch sortiert.
-    private func categories(of kind: Kind) -> [BookingCategory] {
+    private var filteredCategories: [BookingCategory] {
         categories
-            .filter { $0.kind == kind && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)) }
+            .filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 

@@ -7,7 +7,7 @@ Wer von außen Daten liest oder schreibt, hält sich an dieses Dokument.
 
 | Tabelle | Inhalt |
 |---|---|
-| `categories` | `id`, `name`, `type` (`income`/`expense`), `is_active`; eindeutig je (`name`,`type`) |
+| `categories` | `id`, `name`, `is_active`; Name global eindeutig (`UNIQUE(name COLLATE NOCASE)`). Es gibt keine Art an der Kategorie – Einnahme/Ausgabe steckt nur in der Buchung, eine Kategorie kann beides enthalten (seit Migration 8; gleichnamige Alt-Kategorien wurden beim Update auf die niedrigste ID zusammengelegt) |
 | `transactions` | `id`, `date` (`YYYY-MM-DD`), `amount_cents` (> 0), `type`, `category_id`, `description`, `person` („Wer?“, optional, Standard `''`), `currency` (ISO-4217, Standard `'EUR'`), `rate_ppm` (Wechselkurs-Schnappschuss, Standard `1000000`), `created_at`, `updated_at`, `deleted_at` (Papierkorb) |
 | `category_rules` | Stichwort → Kategorie für die automatische Zuordnung |
 | `budgets` | je (`category_id`, `year`, `month`) ein Betrag in Cent (≥ 0). **Eine Kategorie gilt als budgetiert für ein Jahr, genau wenn für sie (`category_id`, `year`)-Zeilen existieren** – Auswahl der App („Kategorie hinzufügen“/„Übernehmen“ legt Zeilen an, „Entfernen“ löscht sie wieder, andere Jahre bleiben). Zeilen mit `0` sind erlaubt (ausgewählt, aber noch ohne Betrag). |
@@ -29,9 +29,8 @@ Gilt auch dann, wenn ein anderes Programm hineinschreibt und Fremdschlüssel **n
 |---|---|
 | Betrag ≤ 0 | CHECK |
 | ungültiges Datum („gestern“, 30.02., Monat 13) | CHECK |
-| Buchung auf nicht vorhandener Kategorie oder Ausgabe auf einer Einnahmen-Kategorie | Trigger |
+| Buchung auf nicht vorhandener Kategorie | Trigger |
 | Löschen einer Kategorie, die Buchungen, Budgets oder Übertrags-Regeln hat | Trigger |
-| Ändern der Art einer benutzten Kategorie | Trigger |
 | Budget mit Monat außerhalb 1–12 oder negativem Betrag | CHECK |
 | Übertrags-Regel außerhalb 0/1 oder Jahr außerhalb 1900–9999 | CHECK |
 | Währungscode, der kein ISO-4217-Code ist (nur Großbuchstaben, genau 3) | CHECK |

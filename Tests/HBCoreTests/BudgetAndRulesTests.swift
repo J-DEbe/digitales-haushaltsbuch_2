@@ -166,25 +166,30 @@ final class BudgetMathTests: XCTestCase {
 }
 
 final class KeywordStrategyTests: XCTestCase {
-    private func rule(_ id: Int64, _ keyword: String, category: Int64, kind: Kind = .expense, active: Bool = true) -> KeywordRule {
-        KeywordRule(id: id, keyword: keyword, categoryID: category, categoryName: "K\(category)", kind: kind, categoryIsActive: active)
+    private func rule(_ id: Int64, _ keyword: String, category: Int64, active: Bool = true) -> KeywordRule {
+        KeywordRule(id: id, keyword: keyword, categoryID: category, categoryName: "K\(category)", categoryIsActive: active)
     }
 
     func testMatchesCaseInsensitively() {
-        let result = KeywordStrategy().suggest(description: "REWE Markt 1234", kind: .expense, rules: [rule(1, "rewe", category: 7)])
+        let result = KeywordStrategy().suggest(description: "REWE Markt 1234", rules: [rule(1, "rewe", category: 7)])
         XCTAssertEqual(result, 7)
     }
 
     func testLongestKeywordWins() {
         let rules = [rule(1, "rewe", category: 7), rule(2, "rewe tierfutter", category: 9)]
-        XCTAssertEqual(KeywordStrategy().suggest(description: "REWE Tierfutter", kind: .expense, rules: rules), 9)
+        XCTAssertEqual(KeywordStrategy().suggest(description: "REWE Tierfutter", rules: rules), 9)
     }
 
-    func testIgnoresWrongKindInactiveCategoriesAndEmptyText() {
+    func testIgnoresInactiveCategoriesAndEmptyText() {
         let strategy = KeywordStrategy()
-        XCTAssertNil(strategy.suggest(description: "rewe", kind: .income, rules: [rule(1, "rewe", category: 7)]))
-        XCTAssertNil(strategy.suggest(description: "rewe", kind: .expense, rules: [rule(1, "rewe", category: 7, active: false)]))
-        XCTAssertNil(strategy.suggest(description: "   ", kind: .expense, rules: [rule(1, "rewe", category: 7)]))
-        XCTAssertNil(strategy.suggest(description: "unbekannt", kind: .expense, rules: [rule(1, "rewe", category: 7)]))
+        XCTAssertNil(strategy.suggest(description: "rewe", rules: [rule(1, "rewe", category: 7, active: false)]))
+        XCTAssertNil(strategy.suggest(description: "   ", rules: [rule(1, "rewe", category: 7)]))
+        XCTAssertNil(strategy.suggest(description: "unbekannt", rules: [rule(1, "rewe", category: 7)]))
+    }
+
+    func testSuggestionIsKindNeutral() {
+        // Dieselbe Regel schlägt die Kategorie für Einnahme- und Ausgabe-Buchungen vor.
+        let rules = [rule(1, "rewe", category: 7)]
+        XCTAssertEqual(KeywordStrategy().suggest(description: "REWE", rules: rules), 7)
     }
 }

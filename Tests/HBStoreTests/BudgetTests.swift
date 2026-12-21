@@ -4,7 +4,7 @@ import HBCore
 
 final class BudgetTests: StoreTestCase {
     func testSetAndReadBudgetWithRollover() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
         try add("2026-01-10", 4000, .expense, food)
         try add("2026-02-10", 15_000, .expense, food)
@@ -19,7 +19,7 @@ final class BudgetTests: StoreTestCase {
     }
 
     func testNoCarryOverIntoANewYear() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
         try budgets.setBudget(categoryID: food.id, year: 2027, monthlyCents: Array(repeating: 10_000, count: 12))
         let january = try XCTUnwrap(try budgets.plan(year: 2027).lines.first { $0.category.id == food.id }).months[0]
@@ -28,7 +28,7 @@ final class BudgetTests: StoreTestCase {
     }
 
     func testTrashedBookingsDoNotCountAsSpent() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
         let id = try add("2026-03-01", 5000, .expense, food)
         try ledger.moveToTrash(id: id)
@@ -37,14 +37,14 @@ final class BudgetTests: StoreTestCase {
     }
 
     func testValidation() throws {
-        let food = try category("Lebensmittel", .expense), salary = try category("Gehalt", .income)
+        let food = try category("Lebensmittel")
         XCTAssertThrowsError(try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: [1, 2, 3]))
         XCTAssertThrowsError(try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: -1, count: 12)))
-        XCTAssertThrowsError(try budgets.setBudget(categoryID: salary.id, year: 2026, monthlyCents: Array(repeating: 1, count: 12)))
+        XCTAssertThrowsError(try budgets.setBudget(categoryID: 999_999, year: 2026, monthlyCents: Array(repeating: 1, count: 12)))
     }
 
     func testCopyFromPreviousYear() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         XCTAssertThrowsError(try budgets.copyBudgets(from: 2026, to: 2027))   // nichts zu kopieren
         try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: BudgetService.split(yearlyCents: 100_000))
         XCTAssertEqual(try budgets.copyBudgets(from: 2026, to: 2027), 1)
@@ -52,7 +52,7 @@ final class BudgetTests: StoreTestCase {
     }
 
     func testUnbudgetedSpendingIsReportedSeparately() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try add("2026-04-01", 2500, .expense, food)
         let plan = try budgets.plan(year: 2026)
         XCTAssertNil(plan.lines.first { $0.category.id == food.id })   // kein Budget → nicht im Plan
@@ -62,8 +62,8 @@ final class BudgetTests: StoreTestCase {
     }
 
     func testPlanShowsOnlyBudgetedCategories() throws {
-        let food = try category("Lebensmittel", .expense)
-        _ = try category("Miete", .expense)   // aktiv, aber nie budgetiert → nicht sichtbar
+        let food = try category("Lebensmittel")
+        _ = try category("Miete")   // aktiv, aber nie budgetiert → nicht sichtbar
         try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
         let plan = try budgets.plan(year: 2026)
         XCTAssertEqual(plan.lines.map(\.category.id), [food.id])
@@ -71,7 +71,7 @@ final class BudgetTests: StoreTestCase {
 
     func testBudgetOfInactiveCategoryStaysVisible() throws {
         // Jahres-Historie: Eine deaktivierte Kategorie zeigt ihr Budget ihres Jahres weiterhin.
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
         try ledger.setCategoryActive(id: food.id, isActive: false)
         let plan = try budgets.plan(year: 2026)
@@ -79,8 +79,8 @@ final class BudgetTests: StoreTestCase {
     }
 
     func testAddBudgetsSeedsFromPreviousYear() throws {
-        let food = try category("Lebensmittel", .expense)
-        let car = try category("Auto", .expense)
+        let food = try category("Lebensmittel")
+        let car = try category("Auto")
         try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: BudgetService.split(yearlyCents: 120_000))
         let added = try budgets.addBudgets(categoryIDs: [food.id, car.id], year: 2027, seedFromYear: 2026)
         XCTAssertEqual(added, 2)
@@ -93,18 +93,41 @@ final class BudgetTests: StoreTestCase {
     }
 
     func testAddBudgetsWithoutSeedStartsAtZero() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         XCTAssertEqual(try budgets.addBudgets(categoryIDs: [food.id], year: 2027), 1)
         XCTAssertEqual(try budgets.monthlyBudget(categoryID: food.id, year: 2027), Array(repeating: 0, count: 12))
     }
 
-    func testAddBudgetsRejectsIncomeCategory() throws {
-        let salary = try category("Gehalt", .income)
-        XCTAssertThrowsError(try budgets.addBudgets(categoryIDs: [salary.id], year: 2026))
+    func testAddBudgetsAllowsIncomeCategory() throws {
+        let salary = try category("Gehalt")
+        XCTAssertEqual(try budgets.addBudgets(categoryIDs: [salary.id], year: 2026), 1)
+    }
+
+    /// `spent` ist Ausgaben minus Einnahmen derselben Kategorie (negativ möglich).
+    func testSpentIsNetOfIncomeAndExpense() throws {
+        let shared = try category("Nebenkosten")
+        try budgets.setBudget(categoryID: shared.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
+        try add("2026-01-10", 13_000, .expense, shared)
+        try add("2026-01-11", 5_000, .income, shared)
+        let line = try XCTUnwrap(try budgets.plan(year: 2026).lines.first { $0.category.id == shared.id })
+        XCTAssertEqual(line.months[0].spent, 8_000)
+        XCTAssertEqual(line.months[0].status, .warning, "80 % des verfügbaren Betrags")
+        try add("2026-02-10", 1_000, .income, shared)
+        let feb = try XCTUnwrap(try budgets.plan(year: 2026).lines.first { $0.category.id == shared.id }).months[1]
+        XCTAssertEqual(feb.spent, -1_000)
+        XCTAssertEqual(feb.status, .ok, "Negatives Netto-Verbrauch ist nie überzogen")
+    }
+
+    /// `unbudgeted` listet nur Kategorien mit Ausgaben – reine Einnahmen verbrauchen nichts.
+    func testUnbudgetedOnlyListsCategoriesWithExpenses() throws {
+        let salary = try category("Gehalt")
+        try add("2026-01-10", 300_000, .income, salary)
+        let plan = try budgets.plan(year: 2026)
+        XCTAssertTrue(plan.unbudgeted.isEmpty)
     }
 
     func testRemoveBudgetOnlyAffectsOneYear() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
         try budgets.setBudget(categoryID: food.id, year: 2027, monthlyCents: Array(repeating: 10_000, count: 12))
         try budgets.removeBudget(categoryID: food.id, year: 2026)
@@ -112,13 +135,15 @@ final class BudgetTests: StoreTestCase {
         XCTAssertEqual(try budgets.plan(year: 2027).lines.count, 1)
     }
 
-    func testRemoveBudgetRejectsIncomeCategory() throws {
-        let salary = try category("Gehalt", .income)
-        XCTAssertThrowsError(try budgets.removeBudget(categoryID: salary.id, year: 2026))
+    func testRemoveBudgetAllowsIncomeCategory() throws {
+        let salary = try category("Gehalt")
+        try budgets.setBudget(categoryID: salary.id, year: 2026, monthlyCents: Array(repeating: 1, count: 12))
+        try budgets.removeBudget(categoryID: salary.id, year: 2026)
+        XCTAssertTrue(try budgets.plan(year: 2026).lines.isEmpty)
     }
 
     func testBudgetYearsIncludeBudgetYearsAndCurrentYear() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try budgets.setBudget(categoryID: food.id, year: 2019, monthlyCents: Array(repeating: 10_000, count: 12))
         let years = try budgets.budgetYears()
         XCTAssertEqual(years.first, max(CalendarDate.today.year + 1, 2019))   // neueste zuerst
@@ -129,14 +154,14 @@ final class BudgetTests: StoreTestCase {
 
     func testBudgetYearsIncludeBookingYears() throws {
         // Jahre mit Buchungen sind erreichbar – auch ohne Budgets (Nachtragen historischer Budgets).
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try add("2022-05-01", 500, .expense, food)
         XCTAssertTrue(try budgets.budgetYears().contains(2022))
         XCTAssertTrue(try budgets.plan(year: 2022).lines.isEmpty)            // aber noch ohne Budget
     }
 
     func testWriteRejectsOutOfRangeYears() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         let months = Array(repeating: 10_000, count: 12)
         XCTAssertThrowsError(try budgets.setBudget(categoryID: food.id, year: BudgetService.minYear - 1, monthlyCents: months))
         XCTAssertThrowsError(try budgets.setBudget(categoryID: food.id, year: BudgetService.maxYear + 1, monthlyCents: months))
@@ -148,7 +173,7 @@ final class BudgetTests: StoreTestCase {
     func testHistoricalBudgetCanBeCreatedManually() throws {
         // Der Kernanwendungsfall: Budget für ein früheres Jahr nachtragen – Jahr ohne Buchungen
         // und ohne Budgets; Kategorien hinzufügen + Beträge schreiben muss funktionieren.
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         XCTAssertEqual(try budgets.addBudgets(categoryIDs: [food.id], year: 2022), 1)
         try budgets.setBudget(categoryID: food.id, year: 2022, monthlyCents: BudgetService.split(yearlyCents: 120_000))
         let line = try XCTUnwrap(try budgets.plan(year: 2022).lines.first { $0.category.id == food.id })
@@ -159,13 +184,13 @@ final class BudgetTests: StoreTestCase {
     // MARK: Übertrags-Regeln (BudgetPolicy)
 
     func testPolicyDefaultsToStandardWithoutOwnEntry() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
         XCTAssertEqual(try budgets.policy(categoryID: food.id, year: 2026), .standard)
     }
 
     func testPolicyRoundTripAndEffectOnPlan() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
         let off = BudgetPolicy(carryUnused: false)
         try budgets.setPolicy(categoryID: food.id, year: 2026, policy: off)
@@ -180,7 +205,7 @@ final class BudgetTests: StoreTestCase {
     }
 
     func testRemoveBudgetDropsPolicy() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
         try budgets.setPolicy(categoryID: food.id, year: 2026, policy: BudgetPolicy(carryUnused: false))
         try budgets.removeBudget(categoryID: food.id, year: 2026)
@@ -188,14 +213,14 @@ final class BudgetTests: StoreTestCase {
     }
 
     func testAddBudgetsStoresPolicy() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         let policy = BudgetPolicy(carryUnused: false, carryOverspend: false)
         _ = try budgets.addBudgets(categoryIDs: [food.id], year: 2026, policy: policy)
         XCTAssertEqual(try budgets.policy(categoryID: food.id, year: 2026), policy)
     }
 
     func testCopyBudgetsCopiesPolicies() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
         try budgets.setPolicy(categoryID: food.id, year: 2026, policy: BudgetPolicy(carryUnused: false))
         // Ziel hat erst eine eigene (später zu ersetzende) Regel:
@@ -206,8 +231,8 @@ final class BudgetTests: StoreTestCase {
     }
 
     func testReassignBudgetsMovesPolicyWithoutOverwriting() throws {
-        let food = try category("Lebensmittel", .expense)
-        let car = try category("Auto", .expense)
+        let food = try category("Lebensmittel")
+        let car = try category("Auto")
         try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
         let moved = BudgetPolicy(carryUnused: false, carryOverspend: false, warnOnOverspend: false)
         try budgets.setPolicy(categoryID: food.id, year: 2026, policy: moved)
@@ -223,7 +248,7 @@ final class BudgetTests: StoreTestCase {
     }
 
     func testCategoryWithPolicyCannotBeDeleted() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
         try budgets.removeBudget(categoryID: food.id, year: 2026)          // Budgets weg …
         try budgets.setPolicy(categoryID: food.id, year: 2027, policy: .standard)   // … Regel bleibt (anderes Jahr)
@@ -233,7 +258,7 @@ final class BudgetTests: StoreTestCase {
     // MARK: Überzüge auffangen
 
     func testOverspentMonthDetectsOverrunRespectingPolicy() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
         try add("2026-01-15", 13_000, .expense, food)
         // Januar ist überzogen (13000 > 10000), Februar nicht.
@@ -250,7 +275,7 @@ final class BudgetTests: StoreTestCase {
     }
 
     func testSpreadOverrunShrinksFollowMonthsEvenly() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
         try add("2026-01-15", 13_000, .expense, food)   // Überzug: 3000
         // Ohne automatischen Überzugs-Carry ist Februar 10000 verfügbar → Überzug zählt in Januar.
@@ -266,7 +291,7 @@ final class BudgetTests: StoreTestCase {
     }
 
     func testIncreaseYearlyGrowsFollowMonths() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
         try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 1, action: .increaseYearly(cents: 3000))
         let months = try budgets.monthlyBudget(categoryID: food.id, year: 2026)
@@ -277,7 +302,7 @@ final class BudgetTests: StoreTestCase {
     }
 
     func testSpreadOverrunFailsWhenFollowMonthsTooSmall() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try budgets.setBudget(categoryID: food.id, year: 2026,
                               monthlyCents: [10_000] + Array(repeating: 0, count: 11))
         try add("2026-01-15", 13_000, .expense, food)
@@ -291,7 +316,7 @@ final class BudgetTests: StoreTestCase {
     }
 
     func testOverspendActionValidatesInput() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
         // Kein Überzug in diesem Monat → Aktion lehnt ab.
         XCTAssertThrowsError(try budgets.applyOverspend(categoryID: food.id, year: 2026, month: 1,
@@ -303,7 +328,7 @@ final class BudgetTests: StoreTestCase {
     }
 
     func testSpreadOverrunOnSubsetCutsOnlyChosenMonths() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
         try add("2026-01-15", 13_000, .expense, food)   // Überzug: 3000
         try budgets.setPolicy(categoryID: food.id, year: 2026, policy: BudgetPolicy(carryOverspend: false))
@@ -320,7 +345,7 @@ final class BudgetTests: StoreTestCase {
     }
 
     func testSpreadOverrunRejectsInvalidScope() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
         try add("2026-01-15", 13_000, .expense, food)   // überzogen: Januar (Überzug 3000)
         try budgets.setPolicy(categoryID: food.id, year: 2026, policy: BudgetPolicy(carryOverspend: false))
@@ -339,7 +364,7 @@ final class BudgetTests: StoreTestCase {
     }
 
     func testSpreadOverrunSubsetTooSmallThrows() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         // Februar hat nur 1000 – der Überzug 3000 lässt sich nicht allein dort verteilen.
         try budgets.setBudget(categoryID: food.id, year: 2026,
                               monthlyCents: [10_000, 1_000] + Array(repeating: 10_000, count: 10))
@@ -354,7 +379,7 @@ final class BudgetTests: StoreTestCase {
     }
 
     func testDecemberOverspendHasNoFollowMonths() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
         // Monate unabhängig, damit Dezember nicht durch Überträge aufgefüllt wird.
         try budgets.setPolicy(categoryID: food.id, year: 2026,
@@ -368,7 +393,7 @@ final class BudgetTests: StoreTestCase {
     }
 
     func testSpreadRejectedWhenCarryOverspendActive() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
         try add("2026-01-15", 13_000, .expense, food)   // Überzug: 3000
         // Standard-Policy überträgt Überzüge automatisch: Verteilen würde doppelt abbuchen
@@ -386,8 +411,8 @@ final class BudgetTests: StoreTestCase {
     }
 
     func testSpreadCanOffsetUncarriedUnusedRemainders() throws {
-        let food = try category("Lebensmittel", .expense)
-        let rent = try category("Miete", .expense)
+        let food = try category("Lebensmittel")
+        let rent = try category("Miete")
         for category in [food, rent] {
             try budgets.setBudget(categoryID: category.id, year: 2026,
                                   monthlyCents: Array(repeating: 10_000, count: 12))
@@ -417,7 +442,7 @@ final class BudgetTests: StoreTestCase {
     }
 
     func testSpreadOffsetIsNoopWhenUnusedAlreadyCarries() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try budgets.setBudget(categoryID: food.id, year: 2026, monthlyCents: Array(repeating: 10_000, count: 12))
         try add("2026-01-15", 7_000, .expense, food)    // Januar: 3000 übrig …
         try add("2026-02-15", 14_000, .expense, food)   // … übertragen: Februar verfügbar 13000, überzogen um 1000

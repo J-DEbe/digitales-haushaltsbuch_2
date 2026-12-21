@@ -6,15 +6,14 @@ final class SQLiteRuleRepository: RuleRepository {
 
     init(_ db: SQLiteDatabase) { self.db = db }
 
-    func rules(kind: Kind?) throws -> [KeywordRule] {
+    func rules() throws -> [KeywordRule] {
         try db.query("""
-            SELECT r.id, r.keyword, r.category_id, c.name, c.type, c.is_active
+            SELECT r.id, r.keyword, r.category_id, c.name, c.is_active
             FROM category_rules r JOIN categories c ON c.id = r.category_id
-            WHERE c.type = COALESCE(?, c.type)
             ORDER BY c.name COLLATE NOCASE, r.keyword
-            """, [kind?.rawValue]) { row in
+            """, []) { row in
             KeywordRule(id: row.int(0), keyword: row.text(1), categoryID: row.int(2), categoryName: row.text(3),
-                        kind: Kind(rawValue: row.text(4)) ?? .expense, categoryIsActive: row.int(5) == 1)
+                        categoryIsActive: row.int(4) == 1)
         }
     }
 

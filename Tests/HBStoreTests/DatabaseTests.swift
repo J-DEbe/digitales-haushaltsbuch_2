@@ -44,23 +44,52 @@ final class DatabaseTests: StoreTestCase {
         XCTAssertTrue(backups.contains { $0.hasPrefix("vor-update-") }, "Vor dem Update muss ein Backup entstehen")
     }
 
+    /// Migration v8: Gleichnamige Einnahme-/Ausgabe-Kategorien werden auf die
+    /// niedrigste ID zusammengelegt, Buchungen wechseln dorthin, der Name ist
+    /// danach global eindeutig.
+    func testMigrationV8MergesSameNamedCategories() throws {
+        manager = nil; ledger = nil; budgets = nil
+        let legacy = directory.appendingPathComponent("legacy-v8.sqlite")
+        var expenseID: Int64 = 0
+        do {
+            let db = try SQLiteDatabase(path: legacy.path)
+            try db.exec("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
+            try db.exec(Migrations.v1)
+            try db.exec(Migrations.v2)
+            try db.exec("INSERT INTO schema_migrations VALUES(1, 'x'), (2, 'x')")
+            try db.run("INSERT INTO categories(name, type) VALUES('Nebenkosten', 'expense')")
+            expenseID = db.lastInsertRowID
+            try db.run("INSERT INTO categories(name, type) VALUES('Nebenkosten', 'income')")
+            let incomeID = db.lastInsertRowID
+            try db.run("INSERT INTO transactions(date, amount_cents, type, category_id, description, created_at, updated_at) VALUES('2026-01-01', 1000, 'expense', ?, '', 'x', 'x')", [expenseID])
+            try db.run("INSERT INTO transactions(date, amount_cents, type, category_id, description, created_at, updated_at) VALUES('2026-01-02', 400, 'income', ?, '', 'x', 'x')", [incomeID])
+        }
+        let upgraded = try DatabaseManager(databaseURL: legacy)
+        let service = LedgerService(repository: upgraded.ledger, rules: upgraded.rules, budgets: upgraded.budgets)
+        let categories = try service.categories(includeInactive: true)
+        XCTAssertEqual(categories.map(\.name), ["Nebenkosten"])
+        XCTAssertEqual(categories.first?.id, expenseID, "Niedrigste ID bleibt erhalten")
+        XCTAssertEqual(try service.bookings(year: 2026, month: 1).map(\.categoryID), [expenseID, expenseID])
+        XCTAssertThrowsError(try service.addCategory(name: "nebenkosten"))
+    }
+
     func testDatabaseRejectsBadWritesEvenWithoutForeignKeyPragma() throws {
-        let income = try category("Gehalt", .income), expense = try category("Lebensmittel", .expense)
+        let income = try category("Gehalt"), expense = try category("Lebensmittel")
         let raw = try SQLiteDatabase(path: databaseURL.path)
         try raw.exec("PRAGMA foreign_keys = OFF")   // wie ein fremdes Programm
         let insert = "INSERT INTO transactions(date, amount_cents, type, category_id, created_at, updated_at) VALUES(?, ?, ?, ?, 'x', 'x')"
         XCTAssertThrowsError(try raw.run(insert, ["gestern", 5, "expense", expense.id]))
         XCTAssertThrowsError(try raw.run(insert, ["2026-02-30", 5, "expense", expense.id]))
         XCTAssertThrowsError(try raw.run(insert, ["2026-12-11", 0, "expense", expense.id]))
-        XCTAssertThrowsError(try raw.run(insert, ["2026-12-11", 5, "expense", income.id]))   // falsche Art
         XCTAssertThrowsError(try raw.run(insert, ["2026-12-11", 5, "expense", 99999]))
         XCTAssertNoThrow(try raw.run(insert, ["2026-12-11", 5, "expense", expense.id]))
+        XCTAssertNoThrow(try raw.run(insert, ["2026-12-11", 5, "expense", income.id]))   // Art gehört zur Buchung, nicht zur Kategorie
         XCTAssertThrowsError(try raw.run("DELETE FROM categories WHERE id = ?", [expense.id]))   // hat Buchungen
     }
 
     /// Spalten `currency`/`rate_ppm` sind durch CHECK-Regeln geschützt – auch für fremde Programme.
     func testCurrencyColumnsRejectBadValues() throws {
-        let expense = try category("Lebensmittel", .expense)
+        let expense = try category("Lebensmittel")
         let raw = try SQLiteDatabase(path: databaseURL.path)
         try raw.exec("PRAGMA foreign_keys = OFF")
         let insert = """
@@ -109,7 +138,7 @@ final class DatabaseTests: StoreTestCase {
     }
 
     func testBackupRoundTrip() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try add("2026-05-01", 100, .expense, food)
         let copy = directory.appendingPathComponent("sicherung.sqlite")
         try manager.backup(to: copy)
@@ -138,8 +167,8 @@ final class DatabaseTests: StoreTestCase {
     /// „Alles löschen" entfernt sämtliche Daten inkl. Einstellungen und legt vorher eine
     /// Sicherung in den gewählten Ordner – dort bleibt sie liegen (die App liest nie dort).
     func testResetEverythingWipesDataAndLeavesBackup() throws {
-        let food = try category("Lebensmittel", .expense)
-        _ = try category("Gehalt", .income)
+        let food = try category("Lebensmittel")
+        _ = try category("Gehalt")
         try add("2026-12-01", 4250, .expense, food, "REWE")
         let trashed = try add("2026-12-02", 100, .expense, food, "Alt")
         try ledger.moveToTrash(id: trashed)
@@ -167,7 +196,7 @@ final class DatabaseTests: StoreTestCase {
         XCTAssertEqual(try backup.query("SELECT COUNT(*) FROM budgets") { $0.int(0) }, [12])
 
         // Die App arbeitet nach dem Löschen nahtlos weiter.
-        try add("2026-12-03", 700, .expense, try category("Sonstiges", .expense))
+        try add("2026-12-03", 700, .expense, try category("Sonstiges"))
         XCTAssertEqual(try ledger.bookings(year: 2026, month: 12).count, 1)
 
         // Weder die automatische Backup-Pflege noch ein zweites Backup berühren die Sicherung.

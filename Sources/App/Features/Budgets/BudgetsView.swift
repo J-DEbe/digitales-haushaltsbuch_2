@@ -14,7 +14,7 @@ struct BudgetsView: View {
     /// Jahre mit Budgets plus aktuelles Jahr und seine Nachbarn (neueste zuerst).
     @State private var years: [Int] = [CalendarDate.today.year]
     @State private var plan = BudgetPlan(year: CalendarDate.today.year, lines: [])
-    /// Ausgaben-Kategorien ohne Budget im gewählten Jahr (für den Auswahl-Dialog).
+    /// Kategorien ohne Budget im gewählten Jahr (für den Auswahl-Dialog).
     @State private var candidates: [BookingCategory] = []
     @State private var editing: BookingCategory?
     @State private var removing: BookingCategory?
@@ -259,7 +259,7 @@ struct BudgetsView: View {
             // Das aktuell gewählte Jahr steht immer in der Liste (auch bei freier Eingabe).
             years = Array(Set(try model.budgets.budgetYears()).union([year])).sorted(by: >)
             let budgeted = Set(plan.lines.map { $0.category.id })
-            candidates = try model.ledger.categories(kind: .expense, includeInactive: true)
+            candidates = try model.ledger.categories(includeInactive: true)
                 .filter { !budgeted.contains($0.id) }
         } catch {
             message = error.localizedDescription

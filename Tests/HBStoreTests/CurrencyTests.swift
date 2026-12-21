@@ -8,7 +8,7 @@ final class CurrencyTests: StoreTestCase {
     private let rate = ExchangeRate(ppm: 923_456)   // 1 USD = 0,923456 €
 
     func testForeignCurrencyRequiresAPlausibleRate() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         XCTAssertThrowsError(try add("2026-12-01", 8500, .expense, food, currency: usd),
                             "Fremdwährung ohne Kurs wird abgelehnt")
         XCTAssertThrowsError(try add("2026-12-01", 8500, .expense, food, currency: usd, rate: ExchangeRate(ppm: 0)),
@@ -19,7 +19,7 @@ final class CurrencyTests: StoreTestCase {
     }
 
     func testCurrencyAndRateSurviveTheRoundTrip() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         let id = try add("2026-12-01", 8500, .expense, food, "Amazon", currency: usd, rate: rate)
         let booking = try XCTUnwrap(try ledger.bookings().first { $0.id == id })
         XCTAssertEqual(booking.currency, usd)
@@ -39,18 +39,18 @@ final class CurrencyTests: StoreTestCase {
 
     /// Statistiken lesen immer Euro: `v_effective` rechnet den gespeicherten Kurs.
     func testTotalsAndReportsAreInEuro() throws {
-        let salary = try category("Gehalt", .income), food = try category("Lebensmittel", .expense)
+        let salary = try category("Gehalt"), food = try category("Lebensmittel")
         try add("2026-12-01", 300_000, .income, salary)                          // 3000,00 €
         try add("2026-12-02", 8500, .expense, food, currency: usd, rate: rate)   // 85,00 $ → 78,49 €
         let month = try ledger.totals(year: 2026, month: 12)
         XCTAssertEqual(month.income, 300_000)
         XCTAssertEqual(month.expense, 7849)
         let report = try ledger.yearlyReport(year: 2026)
-        XCTAssertEqual(report.rows.first { $0.name == "Lebensmittel" }?.total, 7849)
+        XCTAssertEqual(report.rows.first { $0.name == "Lebensmittel" }?.total, -7849, "Netto: Ausgabe als negativ")
     }
 
     func testLastUsedRateSuggestsTheNewestRateOfThatCurrency() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         XCTAssertNil(ledger.suggestedRate(for: usd, date: CalendarDate(iso: "2026-12-11")!), "Noch nie verwendet")
         try add("2026-11-01", 100, .expense, food, currency: usd, rate: ExchangeRate(ppm: 900_000))
         let newest = try add("2026-12-01", 200, .expense, food, currency: usd, rate: ExchangeRate(ppm: 950_000))
@@ -63,7 +63,7 @@ final class CurrencyTests: StoreTestCase {
 
     /// Ohne Kursquelle gilt der Kurs der letzten Buchung; eine Quelle hat Vorrang.
     func testRateProviderHasPrecedence() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try add("2026-11-01", 100, .expense, food, currency: usd, rate: ExchangeRate(ppm: 900_000))
         let provider = FixedRateProvider(rate: ExchangeRate(ppm: 999_999))
         let service = LedgerService(repository: manager.ledger, rules: manager.rules, budgets: manager.budgets, rateProvider: provider)

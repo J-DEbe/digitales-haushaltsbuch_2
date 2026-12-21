@@ -12,19 +12,30 @@ final class SQLiteLedgerRepository: LedgerRepository {
 
     // MARK: Kategorien
 
-    func categories(kind: Kind?, includeInactive: Bool) throws -> [BookingCategory] {
+    func categories(includeInactive: Bool) throws -> [BookingCategory] {
         try db.query("""
-            SELECT id, name, type, is_active FROM categories
-            WHERE type = COALESCE(?, type) AND (is_active = 1 OR ? = 1)
+            SELECT id, name, is_active FROM categories
+            WHERE (is_active = 1 OR ? = 1)
             ORDER BY name COLLATE NOCASE
-            """, [kind?.rawValue, includeInactive ? 1 : 0]) { row in
-            BookingCategory(id: row.int(0), name: row.text(1), kind: Kind(rawValue: row.text(2)) ?? .expense, isActive: row.int(3) == 1)
+            """, [includeInactive ? 1 : 0]) { row in
+            BookingCategory(id: row.int(0), name: row.text(1), isActive: row.int(2) == 1)
         }
     }
 
-    func insertCategory(name: String, kind: Kind) throws -> BookingCategory {
-        try db.run("INSERT INTO categories(name, type) VALUES(?, ?)", [name, kind.rawValue])
-        return BookingCategory(id: db.lastInsertRowID, name: name, kind: kind, isActive: true)
+    func insertCategory(name: String) throws -> BookingCategory {
+        try db.run("INSERT INTO categories(name) VALUES(?)", [name])
+        return BookingCategory(id: db.lastInsertRowID, name: name, isActive: true)
+    }
+
+    func usedKindsByCategory() throws -> [Int64: Set<Kind>] {
+        var result: [Int64: Set<Kind>] = [:]
+        _ = try db.query("""
+            SELECT DISTINCT category_id, type FROM v_effective
+            """, []) { row in
+            let kind = Kind(rawValue: row.text(1)) ?? .expense
+            result[row.int(0), default: []].insert(kind)
+        }
+        return result
     }
 
     func renameCategory(id: Int64, name: String) throws {
@@ -45,7 +56,7 @@ final class SQLiteLedgerRepository: LedgerRepository {
 
     func reassignBookings(from sourceID: Int64, to targetID: Int64) throws {
         // Auch Buchungen im Papierkorb wechseln die Kategorie; der Trigger prüft,
-        // dass die Zielkategorie existiert und zur Buchungsart passt.
+        // dass die Zielkategorie existiert. Die Art der Buchungen bleibt unverändert.
         try db.run("UPDATE transactions SET category_id = ?, updated_at = ? WHERE category_id = ?",
                    [targetID, Self.timestamp(), sourceID])
     }
@@ -149,7 +160,7 @@ final class SQLiteLedgerRepository: LedgerRepository {
             SELECT category_id, type, CAST(substr(date, 6, 2) AS INTEGER) AS m, SUM(effective_cents)
             FROM v_effective
             WHERE date >= ? AND date < ?
-            GROUP BY category_id, m
+            GROUP BY category_id, type, m
             """, [range.start.iso, range.end.iso]) { row in
             MonthlySum(categoryID: row.int(0), kind: Kind(rawValue: row.text(1)) ?? .expense,
                        month: Int(row.int(2)), cents: Int(row.int(3)))

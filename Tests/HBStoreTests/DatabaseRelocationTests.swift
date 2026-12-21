@@ -30,7 +30,7 @@ class DatabaseRelocationTests: StoreTestCase {
     // MARK: Umzug in einen leeren Ordner
 
     func testMoveCopiesDatabaseAndBackups() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try add("2026-05-01", 3300, .expense, food, "Wochenmarkt")
         try manager.backupNow()
 
@@ -53,7 +53,7 @@ class DatabaseRelocationTests: StoreTestCase {
     }
 
     func testMoveWithDeleteRemovesOldFiles() throws {
-        try add("2026-05-02", 700, .income, try category("Gehalt", .income))
+        try add("2026-05-02", 700, .income, try category("Gehalt"))
         try manager.backupNow()
 
         let (relocated, report) = try manager.relocate(to: newDirectory, deleteOriginals: true)
@@ -74,13 +74,13 @@ class DatabaseRelocationTests: StoreTestCase {
     // MARK: Zusammenführung bei belegtem Ziel
 
     func testMergesWithDatabaseAtTarget() throws {
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try add("2026-06-01", 2500, .expense, food, "Bäckerei")
 
         // Am Ziel liegt schon eine eigene Datenbank mit einer anderen Buchung.
         let target = try database(in: newDirectory)
         let targetLedger = LedgerService(repository: target.ledger, rules: target.rules, budgets: target.budgets)
-        let targetFood = try targetLedger.ensureCategory(name: "Lebensmittel", kind: .expense)
+        let targetFood = try targetLedger.ensureCategory(name: "Lebensmittel")
         try targetLedger.save(BookingDraft(date: CalendarDate(iso: "2026-06-02")!, amountCents: 900, kind: .expense,
                                           categoryID: targetFood.id, description: "Tanken"))
 
@@ -99,11 +99,11 @@ class DatabaseRelocationTests: StoreTestCase {
 
     func testMergedRelocationIsIdempotentForDuplicates() throws {
         // Dieselbe Buchung liegt in beiden Datenbanken – beim Merge wird sie übersprungen.
-        let food = try category("Lebensmittel", .expense)
+        let food = try category("Lebensmittel")
         try add("2026-07-01", 1200, .expense, food, "Pfand")
         let target = try database(in: newDirectory)
         let targetLedger = LedgerService(repository: target.ledger, rules: target.rules, budgets: target.budgets)
-        let targetFood = try targetLedger.ensureCategory(name: "Lebensmittel", kind: .expense)
+        let targetFood = try targetLedger.ensureCategory(name: "Lebensmittel")
         try targetLedger.save(BookingDraft(date: CalendarDate(iso: "2026-07-01")!, amountCents: 1200, kind: .expense,
                                           categoryID: targetFood.id, description: "Pfand"))
 

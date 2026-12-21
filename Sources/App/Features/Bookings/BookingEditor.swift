@@ -134,7 +134,8 @@ struct BookingEditor: View {
     private func loadCategories() {
         do {
             let keep = booking?.categoryID
-            categories = try model.ledger.categories(kind: kind, includeInactive: true)
+            // Kategorien sind art-neutral: alle anbieten, unabhängig von der Art.
+            categories = try model.ledger.categories(includeInactive: true)
                 .filter { $0.isActive || $0.id == keep }
             if !categories.contains(where: { $0.id == categoryID }) {
                 categoryID = categories.first?.id ?? 0
@@ -160,7 +161,7 @@ struct BookingEditor: View {
 
     private func suggest() {
         guard !categoryTouched else { return }
-        if let suggestion = try? model.ledger.suggestCategory(description: note, kind: kind),
+        if let suggestion = try? model.ledger.suggestCategory(description: note),
            categories.contains(where: { $0.id == suggestion }) {
             categoryID = suggestion
         }

@@ -204,10 +204,11 @@ struct BookingsView: View {
     }
 
     /// Gemeinsamer Filter für Art und Kategorie in einem Menü (erspart Platz in der
-    /// Kopfzeile): oben „Alle Kategorien", darunter als eine einfache Liste die beiden
-    /// Arten mit ihren Kategorien – angeboten werden nur Kategorien, die im gewählten
-    /// Monat Buchungen haben. Jeder Eintrag setzt den Filter allein (die Art oder eine
-    /// Kategorie); die Summen im Footer folgen. Der Filter gilt nur für die Sitzung.
+    /// Kopfzeile): oben „Alle Kategorien", die beiden Arten, darunter als eine flache
+    /// Liste alle Kategorien des Monats – eine Kategorie kann Einnahmen und Ausgaben
+    /// enthalten, daher keine Gruppierung nach Art. Jeder Eintrag setzt den Filter
+    /// allein (die Art oder eine Kategorie); die Summen im Footer folgen. Der Filter
+    /// gilt nur für die Sitzung.
     private var filterMenu: some View {
         Menu {
             filterOption("Alle Kategorien", active: kindFilter == nil && categoryFilter == nil) {
@@ -218,12 +219,11 @@ struct BookingsView: View {
                 kindFilter = .income
                 categoryFilter = nil
             }
-            categoryOptions(.income)
             filterOption(Kind.expense.pluralLabel, active: kindFilter == .expense && categoryFilter == nil) {
                 kindFilter = .expense
                 categoryFilter = nil
             }
-            categoryOptions(.expense)
+            categoryOptions()
         } label: {
             Label(filterSummary, systemImage: "line.3.horizontal.decrease.circle")
                 .lineLimit(1).truncationMode(.tail)
@@ -243,9 +243,9 @@ struct BookingsView: View {
         }
     }
 
-    /// Die Kategorien einer Art, die im gewählten Monat Buchungen haben.
-    private func categoryOptions(_ kind: Kind) -> some View {
-        ForEach(categories.filter { $0.kind == kind }) { category in
+    /// Alle Kategorien, die im gewählten Monat Buchungen haben (art-neutral).
+    private func categoryOptions() -> some View {
+        ForEach(categories) { category in
             filterOption(category.name, active: categoryFilter == category.id) {
                 kindFilter = nil
                 categoryFilter = category.id

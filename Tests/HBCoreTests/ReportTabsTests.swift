@@ -7,7 +7,11 @@ final class ReportTabsTests: XCTestCase {
     private func padded(_ values: [Int]) -> [Int] { values + Array(repeating: 0, count: 12 - values.count) }
 
     private func row(_ id: Int64, _ name: String, _ kind: Kind, _ months: [Int]) -> ReportRow {
-        ReportRow(categoryID: id, name: name, kind: kind, months: padded(months))
+        let months = padded(months)
+        return ReportRow(categoryID: id, name: name,
+                         months: kind == .income ? months : months.map { -$0 },
+                         incomeMonths: kind == .income ? months : Array(repeating: 0, count: 12),
+                         expenseMonths: kind == .expense ? months : Array(repeating: 0, count: 12))
     }
 
     /// Gehalt (Einnahme), Lebensmittel und Spenden (Ausgaben) – wie im Alltagsfall:
@@ -30,7 +34,7 @@ final class ReportTabsTests: XCTestCase {
     func testApplyingExcludingRemovesRowAndRecomputesTotals() throws {
         let scoped = sampleReport().applying(.excluding(categoryIDs: [3]))
         XCTAssertEqual(scoped.rows.map(\.name), ["Gehalt", "Lebensmittel"])
-        XCTAssertEqual(scoped.rows.first { $0.name == "Lebensmittel" }?.months[1], 1300)
+        XCTAssertEqual(scoped.rows.first { $0.name == "Lebensmittel" }?.months[1], -1300, "Netto: Ausgabe als negativ")
         // Spenden zählt nicht mehr zu den Ausgaben – Saldo bleibt korrekt.
         XCTAssertEqual(scoped.totals.income, 250_000)
         XCTAssertEqual(scoped.totals.expense, 1300)
@@ -41,7 +45,7 @@ final class ReportTabsTests: XCTestCase {
     func testApplyingOnlyKeepsJustTheChosenRows() throws {
         let scoped = sampleReport().applying(.only(categoryIDs: [3]))
         XCTAssertEqual(scoped.rows.map(\.name), ["Spenden"])
-        XCTAssertEqual(scoped.rows.first?.total, 5000)
+        XCTAssertEqual(scoped.rows.first?.total, -5000)
         XCTAssertEqual(scoped.expenseByMonth[2], 5000)
         XCTAssertEqual(scoped.totals.expense, 5000)
         XCTAssertEqual(scoped.totals.balance, -5000)
